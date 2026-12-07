@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="BGameT maskable">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2a8a62"/>
+      <stop offset="100%" stop-color="#1a5c40"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <rect x="140" y="140" width="232" height="232" rx="60" fill="#f7f4ee" fill-opacity="0.96"/>
+  <circle cx="208" cy="208" r="20" fill="#1f6f52"/>
+  <circle cx="304" cy="208" r="20" fill="#1f6f52"/>
+  <circle cx="256" cy="256" r="20" fill="#1f6f52"/>
+  <circle cx="208" cy="304" r="20" fill="#1f6f52"/>
+  <circle cx="304" cy="304" r="20" fill="#1f6f52"/>
+</svg>

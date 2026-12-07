@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="BGameT — кубики для настільних ігор.">
+  <title>BGameT — Кубики</title>
+  <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand" aria-label="BGameT">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="3" y="3" width="18" height="18" rx="5" fill="currentColor" fill-opacity="0.18" stroke="currentColor" stroke-width="1.5"/>
+            <circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/>
+            <circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/>
+            <circle cx="12" cy="12" r="1.2" fill="currentColor"/>
+            <circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/>
+            <circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/>
+          </svg>
+        </span>
+        <span class="brand-name">BGameT</span>
+      </div>
+
+      <div class="top-actions">
+        <button type="button" class="icon-btn" id="historyBtn" aria-label="Історія" aria-haspopup="dialog" aria-controls="historyScreen">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8"></circle>
+            <path d="M12 8v5l3 2"></path>
+          </svg>
+        </button>
+        <button type="button" class="icon-btn" id="settingsBtn" aria-label="Налаштування" aria-haspopup="dialog" aria-controls="settingsScreen">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3.5 13.2 5l2.1-.4 1 1.9 2 .8-.2 2.1 1.4 1.6-1.4 1.6.2 2.1-2 .8-1 1.9-2.1-.4L12 20.5 10.8 19l-2.1.4-1-1.9-2-.8.2-2.1L4.5 13l1.4-1.6-.2-2.1 2-.8 1-1.9 2.1.4L12 3.5Z"></path>
+            <circle cx="12" cy="12" r="2.7"></circle>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="view-switch" role="tablist" aria-label="Інструменти">
+      <button type="button" class="view-tab active" id="tabDice" role="tab" aria-selected="true" aria-controls="diceView">Кубики</button>
+      <button type="button" class="view-tab" id="tabScores" role="tab" aria-selected="false" aria-controls="scoresView">Бали</button>
+    </div>
+
+    <main class="main" id="diceView">
+      <div class="roll-area" aria-label="Поле кубиків">
+        <div class="dice-area" id="diceArea" aria-live="polite">
+          <div class="dice-placeholder">
+            <span class="placeholder-icon" aria-hidden="true">🎲</span>
+            <span class="placeholder-text">Натисніть «Кинути»</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="roll-btn" id="rollBtn">Кинути</button>
+        <button type="button" class="icon-btn action-btn" id="selectAllBtn" aria-label="Виділити всі" title="Виділити всі">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </button>
+        <button type="button" class="icon-btn action-btn" id="rerollSelectedBtn" aria-label="Перекинути вибрані" title="Перекинути вибрані" hidden>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 9"/></svg>
+        </button>
+        <button type="button" class="icon-btn action-btn" id="formulaBtn" aria-label="Формула" title="Формула">
+          <span class="fx-label" aria-hidden="true">fx</span>
+        </button>
+        <button type="button" class="icon-btn action-btn" id="resetBtn" aria-label="Скинути" title="Скинути">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M7 6l1 14h8l1-14"/></svg>
+        </button>
+      </div>
+
+      <div class="selection-bar" id="selectionBar" hidden>
+        <span id="selectionText">Вибрано: 0</span>
+        <div class="color-row" id="colorRow">
+          <button type="button" class="color-dot" data-color="" aria-label="Без кольору"></button>
+          <button type="button" class="color-dot" data-color="red" style="--dot:#ef4444" aria-label="Червоний"></button>
+          <button type="button" class="color-dot" data-color="orange" style="--dot:#f97316" aria-label="Помаранчевий"></button>
+          <button type="button" class="color-dot" data-color="green" style="--dot:#10b981" aria-label="Зелений"></button>
+          <button type="button" class="color-dot" data-color="blue" style="--dot:#0ea5e9" aria-label="Синій"></button>
+          <button type="button" class="color-dot" data-color="purple" style="--dot:#a855f7" aria-label="Фіолетовий"></button>
+        </div>
+      </div>
+
+      <div class="result-bar" id="resultBar">
+        <span class="result-label">Результат</span>
+        <strong class="result-value" id="resultValue">0</strong>
+      </div>
+    </main>
+
+    <main class="main" id="scoresView" hidden>
+      <div class="timer-card compact">
+        <div class="timer-compact-row">
+          <div class="timer-compact-left">
+            <span class="timer-label">Хід:</span>
+            <strong class="timer-player" id="timerPlayerName">Гравець 1</strong>
+          </div>
+          <div class="timer-display" id="timerDisplay">00:30</div>
+          <div class="timer-compact-actions">
+            <button type="button" class="mini-btn" id="timerMinus10">-10</button>
+            <button type="button" class="mini-btn primary" id="timerToggleBtn">Старт</button>
+            <button type="button" class="mini-btn" id="timerPlus10">+10</button>
+            <button type="button" class="mini-btn" id="timerResetBtn">↺</button>
+            <button type="button" class="mini-btn primary" id="timerNextBtn">Хід ➜</button>
+            <button type="button" class="mini-btn" id="timerSettingsBtn" aria-label="Налаштування таймера" title="Налаштування таймера">⚙</button>
+          </div>
+        </div>
+        <div class="timer-bar"><div class="timer-bar-fill" id="timerBarFill"></div></div>
+      </div>
+
+      <div class="scores-top">
+        <h2 class="scores-title">Рахунок</h2>
+        <div class="scores-actions">
+          <button type="button" class="icon-btn action-btn" id="addPlayerBtn" aria-label="Додати гравця" title="Додати гравця">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button type="button" class="icon-btn action-btn" id="resetScoresBtn" aria-label="Скинути бали" title="Скинути бали">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M7 6l1 14h8l1-14"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="counters-setup">
+        <span class="counters-title">Кількість лічильників для всіх гравців</span>
+        <div class="counter-picker">
+          <button type="button" class="mini-btn" id="globalCountersMinus">−</button>
+          <span class="counter-count" id="globalCountersValue">1</span>
+          <button type="button" class="mini-btn" id="globalCountersPlus">+</button>
+        </div>
+      </div>
+
+      <div class="players-list" id="playersList" aria-live="polite"></div>
+    </main>
+  </div>
+
+  <div class="overlay" id="settingsScreen" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="settingsTitle">Налаштування</h2>
+        <button type="button" class="close-btn" id="closeSettingsBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="control-row">
+          <p class="label">Кількість кубиків</p>
+          <div class="stepper" aria-label="Кількість кубиків">
+            <button type="button" class="stepper-btn" id="decreaseBtn" aria-label="Менше">−</button>
+            <output class="stepper-value" id="diceCountValue" aria-live="polite">2</output>
+            <button type="button" class="stepper-btn" id="increaseBtn" aria-label="Більше">+</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <p class="label">Граней на кубику</p>
+          <div class="stepper" aria-label="Граней на кубику">
+            <button type="button" class="stepper-btn" id="decreaseSidesBtn" aria-label="Менше граней">−</button>
+            <input class="stepper-value stepper-input" id="sidesValue" type="number" min="2" max="64" value="6" inputmode="numeric" aria-label="Кількість граней">
+            <button type="button" class="stepper-btn" id="increaseSidesBtn" aria-label="Більше граней">+</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <p class="label">Вигляд</p>
+          <div class="segmented" role="radiogroup" aria-label="Вигляд кубиків">
+            <button type="button" class="seg-btn active" id="modeDotsBtn" data-mode="dots" role="radio" aria-checked="true">Крапки</button>
+            <button type="button" class="seg-btn" id="modeNumbersBtn" data-mode="numbers" role="radio" aria-checked="false">Цифри</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <p class="label">Дозволити нуль</p>
+          <div class="segmented" role="radiogroup" aria-label="Дозволити нуль">
+            <button type="button" class="seg-btn active" id="zeroOffBtn" data-zero="0" role="radio" aria-checked="true">Ні</button>
+            <button type="button" class="seg-btn" id="zeroOnBtn" data-zero="1" role="radio" aria-checked="false">Так</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="historyScreen" role="dialog" aria-modal="true" aria-labelledby="historyTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="historyTitle">Історія</h2>
+        <div class="overlay-head-actions">
+          <button type="button" class="ghost-btn" id="clearHistoryBtn">Очистити</button>
+          <button type="button" class="close-btn" id="closeHistoryBtn" aria-label="Закрити">✕</button>
+        </div>
+      </div>
+      <div class="overlay-body">
+        <ul class="history-list" id="historyList" aria-live="polite">
+          <li class="history-empty">Історія порожня</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="formulaScreen" role="dialog" aria-modal="true" aria-labelledby="formulaTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="formulaTitle">Формула</h2>
+        <div class="overlay-head-actions">
+          <button type="button" class="ghost-btn" id="clearFormulaBtn">Очистити</button>
+          <button type="button" class="close-btn" id="closeFormulaBtn" aria-label="Закрити">✕</button>
+        </div>
+      </div>
+      <div class="overlay-body">
+        <div class="formula-block">
+          <label class="label" for="formulaInput">Вираз</label>
+          <input class="formula-input" id="formulaInput" type="text" placeholder="sum() + A - B" autocomplete="off" spellcheck="false">
+          <p class="hint formula-hint">Змінні: <strong>A–I</strong> кубики 1–9, <strong>M</strong> кількість кубиків. Функції: <strong>sum()</strong>, <strong>avg()</strong>, <strong>min()</strong>, <strong>max()</strong>, <strong>count()</strong>.</p>
+        </div>
+        <div class="formula-result">
+          <span class="result-label">Результат</span>
+          <strong class="result-value" id="formulaResultValue">0</strong>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="timerSettingsScreen" role="dialog" aria-modal="true" aria-labelledby="timerSettingsTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="timerSettingsTitle">Таймер</h2>
+        <button type="button" class="close-btn" id="closeTimerSettingsBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="control-row">
+          <p class="label">Час ходу (сек)</p>
+          <input class="stepper-value stepper-input" id="turnDurationInput" type="number" min="5" max="9999" value="30" inputmode="numeric">
+        </div>
+        <div class="control-row">
+          <p class="label">Штраф за тайм-аут</p>
+          <input class="stepper-value stepper-input" id="penaltyInput" type="number" min="0" max="999" value="0" inputmode="numeric">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay overlay-modal" id="playerOpsScreen" role="dialog" aria-modal="true" aria-labelledby="playerOpsTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="playerOpsTitle">Операція</h2>
+        <button type="button" class="close-btn" id="closePlayerOpsBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="hint" id="opsPlayerName" style="margin-bottom:12px;"></p>
+        <div class="control-row">
+          <p class="label">Лічильник</p>
+          <select class="counter-select" id="opsCounterSelect"></select>
+        </div>
+        <div class="segmented" style="margin-bottom:14px;">
+          <button type="button" class="seg-btn active" data-op="add" id="opAdd">+ / -</button>
+          <button type="button" class="seg-btn" data-op="mul" id="opMul">×</button>
+          <button type="button" class="seg-btn" data-op="div" id="opDiv">÷</button>
+          <button type="button" class="seg-btn" data-op="set" id="opSet">=</button>
+        </div>
+        <div class="control-row">
+          <p class="label">Значення</p>
+          <input class="stepper-value stepper-input" id="opValueInput" type="number" value="1" inputmode="numeric">
+        </div>
+        <div style="margin-top:16px;">
+          <button type="button" class="roll-btn" id="applyOpBtn" style="width:100%; max-width:none;">Застосувати</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
