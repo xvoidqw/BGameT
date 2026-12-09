@@ -25,7 +25,9 @@
     timerLeft: 30,
     timerRunning: false,
     timerPenalty: 0,
-    activePlayerIndex: 0
+    activePlayerIndex: 0,
+    gameConfig: { dice: true, score: true, layout: 'split' },
+    gameActive: false
   };
 
   // Схема 3x3 (позиції):
@@ -98,6 +100,30 @@
   const globalCountersPlus = document.getElementById('globalCountersPlus');
   const globalCountersValue = document.getElementById('globalCountersValue');
 
+  const navButtons = Array.from(document.querySelectorAll('.nav-btn[data-screen]'));
+  const screens = {
+    game: document.getElementById('screenGame'),
+    catalog: document.getElementById('screenCatalog'),
+    friends: document.getElementById('screenFriends'),
+    account: document.getElementById('screenAccount')
+  };
+
+  const gameTools = document.getElementById('gameTools');
+  const toolSwitch = document.getElementById('toolSwitch');
+  const diceToolPanel = document.getElementById('diceToolPanel');
+  const scoreToolPanel = document.getElementById('scoreToolPanel');
+  const newGameBtn = document.getElementById('newGameBtn');
+  const createGameBtn = document.getElementById('createGameBtn');
+  const newGameSetupBtn = document.getElementById('newGameSetupBtn');
+  const closeGameBtn = document.getElementById('closeGameBtn');
+  const noGameCard = document.getElementById('noGameCard');
+  const newGameScreen = document.getElementById('newGameScreen');
+  const closeNewGameBtn = document.getElementById('closeNewGameBtn');
+  const startGameBtn = document.getElementById('startGameBtn');
+  const toolDiceCheck = document.getElementById('toolDiceCheck');
+  const toolScoreCheck = document.getElementById('toolScoreCheck');
+  const layoutSetupBlock = document.getElementById('layoutSetupBlock');
+
   const timerPlayerName = document.getElementById('timerPlayerName');
   const timerDisplay = document.getElementById('timerDisplay');
   const timerBarFill = document.getElementById('timerBarFill');
@@ -132,8 +158,12 @@
     renderDice();
     renderPlayers();
     renderTimer();
-    setView(state.view || 'dice');
+    applyGameConfig();
+    setScreen('catalog');
     startTimerLoop();
+    if (window.BGameTsb && typeof window.BGameTsb.init === 'function') {
+      window.BGameTsb.init();
+    }
   }
 
   function bindControls() {
@@ -191,11 +221,11 @@
       updateFormulaResult();
     });
 
-    settingsBtn.addEventListener('click', () => openOverlay(settingsScreen));
-    historyBtn.addEventListener('click', () => openOverlay(historyScreen));
-    closeSettingsBtn.addEventListener('click', () => closeOverlay(settingsScreen));
-    closeHistoryBtn.addEventListener('click', () => closeOverlay(historyScreen));
-    closeFormulaBtn.addEventListener('click', () => closeOverlay(formulaScreen));
+    if (settingsBtn) settingsBtn.addEventListener('click', () => openOverlay(settingsScreen));
+    if (historyBtn) historyBtn.addEventListener('click', () => openOverlay(historyScreen));
+    if (closeSettingsBtn) closeSettingsBtn.addEventListener('click', () => closeOverlay(settingsScreen));
+    if (closeHistoryBtn) closeHistoryBtn.addEventListener('click', () => closeOverlay(historyScreen));
+    if (closeFormulaBtn) closeFormulaBtn.addEventListener('click', () => closeOverlay(formulaScreen));
 
     tabDice.addEventListener('click', () => setView('dice'));
     tabScores.addEventListener('click', () => setView('scores'));
@@ -203,6 +233,22 @@
     resetScoresBtn.addEventListener('click', resetScores);
     globalCountersMinus.addEventListener('click', () => setGlobalCounterCount(getGlobalCounterCount() - 1));
     globalCountersPlus.addEventListener('click', () => setGlobalCounterCount(getGlobalCounterCount() + 1));
+
+    navButtons.forEach((btn) => {
+      btn.addEventListener('click', () => setScreen(btn.dataset.screen));
+    });
+
+    if (newGameBtn) newGameBtn.addEventListener('click', openNewGameSetup);
+    if (newGameSetupBtn) newGameSetupBtn.addEventListener('click', openNewGameSetup);
+    if (closeGameBtn) closeGameBtn.addEventListener('click', closeActiveGame);
+    if (closeNewGameBtn) closeNewGameBtn.addEventListener('click', () => { if (newGameScreen) newGameScreen.hidden = true; });
+    if (startGameBtn) startGameBtn.addEventListener('click', startNewGame);
+    if (createGameBtn) createGameBtn.addEventListener('click', () => {
+      // поки що використовує той самий майстер
+      openNewGameSetup();
+    });
+    if (toolDiceCheck) toolDiceCheck.addEventListener('change', syncSetupUi);
+    if (toolScoreCheck) toolScoreCheck.addEventListener('change', syncSetupUi);
 
     timerToggleBtn.addEventListener('click', toggleTimer);
     timerResetBtn.addEventListener('click', resetTimer);
@@ -226,6 +272,7 @@
     applyOpBtn.addEventListener('click', applyPlayerOp);
 
     [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen].forEach((overlay) => {
+      if (!overlay) return;
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) closeOverlay(overlay);
       });
@@ -238,6 +285,7 @@
         closeOverlay(formulaScreen);
         closeOverlay(timerSettingsScreen);
         closeOverlay(playerOpsScreen);
+        if (newGameScreen) newGameScreen.hidden = true;
       }
     });
   }
@@ -248,6 +296,7 @@
   }
 
   function closeOverlay(overlay) {
+    if (!overlay) return;
     overlay.hidden = true;
     const anyOpen = [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen].some((el) => el && !el.hidden);
     if (!anyOpen) {
@@ -366,15 +415,150 @@
   }
 
   function setView(view) {
+    const cfg = state.gameConfig || { dice: true, score: true, layout: 'split' };
+    const diceOn = !!cfg.dice;
+    const scoreOn = !!cfg.score;
+    const two = diceOn && scoreOn;
+    const layout = two ? (cfg.layout === 'switch' ? 'switch' : 'split') : 'switch';
+
+    if (!two || layout === 'split') {
+      // applyGameConfig handles visibility; just sync tabs
+      const isDice = (diceOn && !scoreOn) ? true : (!diceOn && scoreOn) ? false : (state.view !== 'scores');
+      if (tabDice) { tabDice.classList.toggle('active', isDice); tabDice.setAttribute('aria-selected', String(isDice)); }
+      if (tabScores) { tabScores.classList.toggle('active', !isDice); tabScores.setAttribute('aria-selected', String(!isDice)); }
+      return;
+    }
+
     state.view = view === 'scores' ? 'scores' : 'dice';
     const isDice = state.view === 'dice';
-    diceView.hidden = !isDice;
-    scoresView.hidden = isDice;
-    tabDice.classList.toggle('active', isDice);
-    tabScores.classList.toggle('active', !isDice);
-    tabDice.setAttribute('aria-selected', String(isDice));
-    tabScores.setAttribute('aria-selected', String(!isDice));
+    if (diceView) diceView.hidden = !isDice;
+    if (scoresView) scoresView.hidden = isDice;
+    if (tabDice) { tabDice.classList.toggle('active', isDice); tabDice.setAttribute('aria-selected', String(isDice)); }
+    if (tabScores) { tabScores.classList.toggle('active', !isDice); tabScores.setAttribute('aria-selected', String(!isDice)); }
     saveState();
+  }
+
+  function setScreen(name) {
+    const target = screens[name] ? name : 'catalog';
+    Object.entries(screens).forEach(([key, el]) => {
+      if (!el) return;
+      el.hidden = key !== target;
+    });
+    navButtons.forEach((btn) => {
+      const active = btn.dataset.screen === target;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-current', active ? 'page' : 'false');
+    });
+  }
+
+  function getSelectedLayoutFromSetup() {
+    const checked = document.querySelector('input[name="toolLayout"]:checked');
+    return checked ? checked.value : 'split';
+  }
+
+  function syncSetupUi() {
+    if (!toolDiceCheck || !toolScoreCheck || !layoutSetupBlock) return;
+    const count = (toolDiceCheck.checked ? 1 : 0) + (toolScoreCheck.checked ? 1 : 0);
+    layoutSetupBlock.hidden = count < 2;
+  }
+
+  function openNewGameSetup() {
+    if (!newGameScreen) return;
+    if (toolDiceCheck) toolDiceCheck.checked = !!state.gameConfig.dice;
+    if (toolScoreCheck) toolScoreCheck.checked = !!state.gameConfig.score;
+    const layout = state.gameConfig.layout === 'switch' ? 'switch' : 'split';
+    const radio = document.querySelector(`input[name="toolLayout"][value="${layout}"]`);
+    if (radio) radio.checked = true;
+    syncSetupUi();
+    newGameScreen.hidden = false;
+  }
+
+  function startNewGame() {
+    const dice = !!(toolDiceCheck && toolDiceCheck.checked);
+    const score = !!(toolScoreCheck && toolScoreCheck.checked);
+    if (!dice && !score) {
+      // мінімум один інструмент
+      if (toolDiceCheck) toolDiceCheck.checked = true;
+    }
+    const finalDice = !!(toolDiceCheck && toolDiceCheck.checked);
+    const finalScore = !!(toolScoreCheck && toolScoreCheck.checked);
+    const layout = (finalDice && finalScore) ? getSelectedLayoutFromSetup() : 'switch';
+    state.gameConfig = { dice: finalDice, score: finalScore, layout };
+    state.gameActive = true;
+    saveState();
+    if (newGameScreen) newGameScreen.hidden = true;
+    applyGameConfig();
+    setScreen('game');
+  }
+
+  function closeActiveGame() {
+    const summary = buildGameSummary();
+    state.gameActive = false;
+    saveState();
+    applyGameConfig();
+    setScreen('catalog');
+    if (window.BGameTsb && typeof window.BGameTsb.gameEnded === 'function') {
+      window.BGameTsb.gameEnded(summary);
+    }
+  }
+
+  function buildGameSummary() {
+    const cfg = state.gameConfig || { dice: true, score: true };
+    const tools = [];
+    if (cfg.dice) tools.push('dice');
+    if (cfg.score) tools.push('score');
+    return {
+      tools,
+      rolls: state.history.length,
+      players: state.players.map((p) => ({
+        name: p.name,
+        total: (p.counters || []).reduce((sum, c) => sum + (Number(c.value) || 0), 0)
+      })),
+      finishedAt: new Date().toISOString()
+    };
+  }
+
+  function applyGameConfig() {
+    const cfg = state.gameConfig || { dice: true, score: true, layout: 'split' };
+    const diceOn = !!cfg.dice;
+    const scoreOn = !!cfg.score;
+    const two = diceOn && scoreOn;
+    const layout = two ? (cfg.layout === 'switch' ? 'switch' : 'split') : 'switch';
+    const active = !!state.gameActive;
+
+    if (noGameCard) noGameCard.hidden = active;
+    if (gameTools) gameTools.hidden = !active;
+
+    if (diceToolPanel) diceToolPanel.hidden = !active || !diceOn;
+    if (scoreToolPanel) scoreToolPanel.hidden = !active || !scoreOn;
+    if (gameTools) gameTools.dataset.layout = layout;
+
+    if (toolSwitch) toolSwitch.hidden = !(active && two && layout === 'switch');
+
+    if (!active) return;
+
+    if (!two) {
+      // one tool only
+      if (diceView) diceView.hidden = !diceOn;
+      if (scoresView) scoresView.hidden = !scoreOn;
+      if (tabDice) { tabDice.classList.toggle('active', diceOn); tabDice.setAttribute('aria-selected', String(diceOn)); }
+      if (tabScores) { tabScores.classList.toggle('active', scoreOn); tabScores.setAttribute('aria-selected', String(scoreOn)); }
+      state.view = diceOn ? 'dice' : 'scores';
+      return;
+    }
+
+    if (layout === 'split') {
+      if (diceView) diceView.hidden = false;
+      if (scoresView) scoresView.hidden = false;
+    } else {
+      // ensure one visible
+      if (state.view !== 'scores' && state.view !== 'dice') state.view = 'dice';
+      const isDice = state.view === 'dice';
+      if (diceView) diceView.hidden = !isDice;
+      if (scoresView) scoresView.hidden = isDice;
+      if (tabDice) { tabDice.classList.toggle('active', isDice); tabDice.setAttribute('aria-selected', String(isDice)); }
+      if (tabScores) { tabScores.classList.toggle('active', !isDice); tabScores.setAttribute('aria-selected', String(!isDice)); }
+    }
   }
 
   function makeId(prefix) {
@@ -970,57 +1154,63 @@
     const posToDieIndex = new Map();
     positions.forEach((pos, i) => { posToDieIndex.set(pos, i); });
 
+    // Скільки рядків/стовпчиків реально займають кубики — щоб кубики
+    // заповнювали майже все поле, а не 1/9 маленького прямокутника.
+    const usedRows = [...new Set(positions.map((p) => Math.ceil(p / 3)))].sort((a, b) => a - b);
+    const usedCols = [...new Set(positions.map((p) => ((p - 1) % 3) + 1))].sort((a, b) => a - b);
+    const rowIndex = new Map(usedRows.map((r, i) => [r, i + 1]));
+    const colIndex = new Map(usedCols.map((c, i) => [c, i + 1]));
+    diceArea.style.setProperty('--rows', String(usedRows.length));
+    diceArea.style.setProperty('--cols', String(usedCols.length));
+
     for (let pos = 1; pos <= 9; pos += 1) {
       const dieIndex = posToDieIndex.has(pos) ? posToDieIndex.get(pos) : -1;
+      if (dieIndex === -1) continue; // пусті клітинки не займають місця
       const slot = document.createElement('div');
-      slot.className = 'die-slot' + (dieIndex === -1 ? ' empty' : '');
+      slot.className = 'die-slot';
+      slot.style.gridArea = `${rowIndex.get(Math.ceil(pos / 3))} / ${colIndex.get(((pos - 1) % 3) + 1)}`;
 
-      if (dieIndex !== -1) {
-        const die = state.dice[dieIndex];
-        const el = document.createElement('button');
-        el.type = 'button';
-        el.className = 'die' + (die.selected ? ' selected' : '') + (die.color ? ` color-${die.color}` : '');
-        if (animate && (!onlySelected || die.selected)) {
-          el.classList.add('rolling');
-          el.style.animationDelay = `${Math.min(dieIndex * 35, 220)}ms`;
+      const die = state.dice[dieIndex];
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'die' + (die.selected ? ' selected' : '') + (die.color ? ` color-${die.color}` : '');
+      if (animate && (!onlySelected || die.selected)) {
+        el.classList.add('rolling');
+        el.style.animationDelay = `${Math.min(dieIndex * 35, 220)}ms`;
+      }
+      const letter = String.fromCharCode(65 + dieIndex);
+      el.setAttribute('aria-label', `Кубик ${letter}: ${die.value}`);
+      el.setAttribute('aria-pressed', String(Boolean(die.selected)));
+      el.addEventListener('click', () => toggleDieSelection(dieIndex));
+
+      const letterEl = document.createElement('span');
+      letterEl.className = 'die-letter';
+      letterEl.textContent = letter;
+      el.appendChild(letterEl);
+
+      const value = die.value;
+      const canShowDots = showDots && value >= 0 && value <= 9;
+      if (canShowDots) {
+        el.classList.add('die-pips');
+        const pips = document.createElement('div');
+        pips.className = 'pips';
+        const active = new Set(PIP_MAP[value] || []);
+        for (let p = 1; p <= 9; p += 1) {
+          const pip = document.createElement('span');
+          pip.className = 'pip' + (active.has(p) ? ' on' : '');
+          pips.appendChild(pip);
         }
-        const letter = String.fromCharCode(65 + dieIndex);
-        el.setAttribute('aria-label', `Кубик ${letter}: ${die.value}`);
-        el.setAttribute('aria-pressed', String(Boolean(die.selected)));
-        el.addEventListener('click', () => toggleDieSelection(dieIndex));
-
-        const letterEl = document.createElement('span');
-        letterEl.className = 'die-letter';
-        letterEl.textContent = letter;
-        el.appendChild(letterEl);
-
-        const value = die.value;
-        const canShowDots = showDots && value >= 0 && value <= 9;
-        if (canShowDots) {
-          el.classList.add('die-pips');
-          const pips = document.createElement('div');
-          pips.className = 'pips';
-          const active = new Set(PIP_MAP[value] || []);
-          for (let p = 1; p <= 9; p += 1) {
-            const pip = document.createElement('span');
-            pip.className = 'pip' + (active.has(p) ? ' on' : '');
-            pips.appendChild(pip);
-          }
-          el.appendChild(pips);
-        } else {
-          if (value === 0) {
-            el.classList.add('die-zero');
-          } else {
-            const valueEl = document.createElement('span');
-            valueEl.className = 'die-value';
-            valueEl.textContent = String(value);
-            el.appendChild(valueEl);
-          }
-        }
-
-        slot.appendChild(el);
+        el.appendChild(pips);
+      } else if (value === 0) {
+        el.classList.add('die-zero');
+      } else {
+        const valueEl = document.createElement('span');
+        valueEl.className = 'die-value';
+        valueEl.textContent = String(value);
+        el.appendChild(valueEl);
       }
 
+      slot.appendChild(el);
       diceArea.appendChild(slot);
     }
 
@@ -1141,6 +1331,16 @@
         if (players.length > 0) next.players = players;
       }
 
+      if (input.gameConfig && typeof input.gameConfig === 'object') {
+        next.gameConfig = {
+          dice: input.gameConfig.dice !== false,
+          score: input.gameConfig.score !== false,
+          layout: input.gameConfig.layout === 'switch' ? 'switch' : 'split'
+        };
+        if (!next.gameConfig.dice && !next.gameConfig.score) next.gameConfig.dice = true;
+      }
+      // gameActive не відновлюємо автоматично при вході
+
       if (Array.isArray(input.dice)) {
         next.dice = input.dice.slice(0, MAX_DICE).map((d) => {
           const minVal = next.allowZero ? 0 : 1;
@@ -1204,7 +1404,9 @@
       timerLeft: defaultState.timerLeft,
       timerRunning: false,
       timerPenalty: defaultState.timerPenalty,
-      activePlayerIndex: defaultState.activePlayerIndex
+      activePlayerIndex: defaultState.activePlayerIndex,
+      gameConfig: { ...defaultState.gameConfig },
+      gameActive: false
     };
   }
 })();

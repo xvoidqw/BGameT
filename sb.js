@@ -1,0 +1,748 @@
+// BGameT — модуль акаунта, друзів і запрошень (Supabase)
+// Працює офлайн: без ключів або без інтернету додаток продовжує локальну роботу.
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'bgamet.dice.v1';
+  const TOOL_LABELS = { dice: 'Кубики', score: 'Рахунок' };
+
+  const conf = window.BGAMET_SUPABASE || {};
+  const hasLib = typeof window.supabase !== 'undefined' && typeof window.supabase.createClient === 'function';
+  const client = hasLib && conf.url && conf.anonKey
+    ? window.supabase.createClient(conf.url, conf.anonKey)
+    : null;
+
+  let session = null;
+  let profile = null;
+  let refreshSeq = 0;
+  let authMode = 'code'; // 'code' | 'login' | 'register'
+  let otpSent = false;
+  let authBusy = false;
+  let dataBusy = false;
+
+  let friends = [];            // профілі друзів
+  let requestsIn = [];         // вхідні запити в друзі
+  let invitesIn = [];          // вхідні запрошення поіграти
+  let sentPending = new Set(); // id друзів, яким я надіслав запрошення
+  let myResults = [];          // мої підсумки ігор
+  let friendResults = [];      // підсумки друзів (видно за RLS)
+
+  const el = {};
+
+  function init() {
+    [
+      'sbOfflineCard', 'sbAuthCard', 'sbAuthForm', 'sbTabCode', 'sbTabLogin', 'sbTabRegister',
+      'sbEmail', 'sbPassword', 'sbNameField', 'sbName', 'sbAuthError', 'sbAuthSubmit',
+      'sbPasswordField', 'sbOtpField', 'sbOtp', 'sbOtpStatus', 'sbResendBtn',
+      'sbProfileCard', 'sbProfileName', 'sbProfileEmail', 'sbNameEdit', 'sbSaveNameBtn',
+      'sbProfileStatus', 'sbSignOutBtn', 'sbStatTotal', 'sbStatDice', 'sbStatScore',
+      'sbStatRolls', 'sbRecentList',
+      'sbFriendsHint', 'sbFriendsHintText', 'sbToAccountBtn', 'sbFriendsCard',
+      'sbAddEmail', 'sbAddBtn', 'sbAddStatus', 'sbRequestsBlock', 'sbRequestsList',
+      'sbInvitesBlock', 'sbInvitesList', 'sbFriendsList'
+    ].forEach((id) => { el[id] = document.getElementById(id); });
+
+    if (!client) {
+      render();
+      return;
+    }
+
+    bindAuth();
+    bindFriends();
+
+    client.auth.onAuthStateChange((_event, next) => {
+      session = next || null;
+      if (!session) {
+        profile = null;
+        clearData();
+      }
+      refreshAll();
+    });
+
+    client.auth.getSession()
+      .then(({ data }) => {
+        session = (data && data.session) || null;
+        refreshAll();
+      })
+      .catch(() => {});
+  }
+
+  // ---------- дані ----------
+
+  async function refreshAll() {
+    const seq = ++refreshSeq;
+    if (!client || !session) {
+      render();
+      return;
+    }
+    try {
+      await ensureProfile(seq);
+      await loadAll(seq);
+    } catch (err) {
+      if (seq === refreshSeq) setStatus(el.sbProfileStatus, errMessage(err), true);
+    }
+    if (seq === refreshSeq) render();
+  }
+
+  async function ensureProfile(seq) {
+    const user = session.user;
+    const meta = user.user_metadata && typeof user.user_metadata.display_name === 'string'
+      ? user.user_metadata.display_name.trim().slice(0, 30)
+      : '';
+
+    const sel = await client.from('profiles')
+      .select('id,email,display_name')
+      .eq('id', user.id)
+      .maybeSingle();
+    if (sel.error) throw sel.error;
+
+    if (!sel.data) {
+      const ins = await client.from('profiles')
+        .insert({ id: user.id, email: user.email || '', display_name: meta })
+        .select('id,email,display_name')
+        .single();
+      if (ins.error) throw ins.error;
+      if (seq === refreshSeq) profile = ins.data;
+      return;
+    }
+
+    if (meta && !sel.data.display_name) {
+      const upd = await client.from('profiles')
+        .update({ display_name: meta })
+        .eq('id', user.id)
+        .select('id,email,display_name')
+        .single();
+      if (upd.error) throw upd.error;
+      if (seq === refreshSeq) profile = upd.data;
+      return;
+    }
+
+    if (seq === refreshSeq) profile = sel.data;
+  }
+
+  async function loadAll(seq) {
+    const myId = session.user.id;
+
+    const [results, reqs, invs] = await Promise.all([
+      client.from('game_results')
+        .select('user_id,tools,rolls,players,finished_at')
+        .order('finished_at', { ascending: false })
+        .limit(300),
+      client.from('friend_requests').select('id,sender_id,receiver_id,status'),
+      client.from('game_invites').select('id,sender_id,receiver_id,game_type,status')
+    ]);
+    if (results.error) throw results.error;
+    if (reqs.error) throw reqs.error;
+    if (invs.error) throw invs.error;
+
+    const ids = new Set();
+    (reqs.data || []).forEach((r) => { ids.add(r.sender_id); ids.add(r.receiver_id); });
+    (invs.data || []).forEach((r) => { ids.add(r.sender_id); ids.add(r.receiver_id); });
+
+    const profMap = {};
+    if (ids.size) {
+      const pRes = await client.from('profiles')
+        .select('id,email,display_name')
+        .in('id', Array.from(ids));
+      if (pRes.error) throw pRes.error;
+      (pRes.data || []).forEach((p) => { profMap[p.id] = p; });
+    }
+
+    if (seq !== refreshSeq) return;
+
+    const friendsMap = new Map();
+    const requests = [];
+    const invites = [];
+    const sent = new Set();
+
+    (reqs.data || []).forEach((r) => {
+      const otherId = r.sender_id === myId ? r.receiver_id : r.sender_id;
+      if (r.status === 'accepted') {
+        const p = profMap[otherId] || { id: otherId, email: '', display_name: 'Гравець' };
+        friendsMap.set(otherId, p);
+      } else if (r.status === 'pending' && r.receiver_id === myId) {
+        requests.push({
+          id: r.id,
+          from: profMap[r.sender_id] || { id: r.sender_id, email: '', display_name: 'Гравець' }
+        });
+      }
+    });
+
+    (invs.data || []).forEach((r) => {
+      if (r.status !== 'pending') return;
+      if (r.receiver_id === myId) {
+        invites.push({
+          id: r.id,
+          from: profMap[r.sender_id] || { id: r.sender_id, email: '', display_name: 'Гравець' },
+          gameType: r.game_type || 'Гра'
+        });
+      } else if (r.sender_id === myId) {
+        sent.add(r.receiver_id);
+      }
+    });
+
+    friends = Array.from(friendsMap.values())
+      .sort((a, b) => String(a.display_name || '').localeCompare(String(b.display_name || ''), 'uk'));
+    requestsIn = requests;
+    invitesIn = invites;
+    sentPending = sent;
+
+    const all = results.data || [];
+    myResults = all.filter((r) => r.user_id === myId);
+    friendResults = all.filter((r) => r.user_id !== myId);
+  }
+
+  function clearData() {
+    friends = [];
+    requestsIn = [];
+    invitesIn = [];
+    sentPending = new Set();
+    myResults = [];
+    friendResults = [];
+  }
+
+  // ---------- рендер ----------
+
+  function render() {
+    if (!el.sbAuthCard) return;
+
+    if (!client) {
+      el.sbOfflineCard.hidden = false;
+      el.sbAuthCard.hidden = true;
+      el.sbProfileCard.hidden = true;
+      el.sbFriendsHint.hidden = false;
+      el.sbFriendsCard.hidden = true;
+      el.sbFriendsHintText.textContent = 'Офлайн-режим: додай ключі Supabase у config.js, щоб грати з друзями.';
+      el.sbToAccountBtn.hidden = true;
+      return;
+    }
+
+    const authed = !!session;
+    el.sbOfflineCard.hidden = true;
+    el.sbAuthCard.hidden = authed;
+    el.sbProfileCard.hidden = !authed;
+    el.sbFriendsCard.hidden = !authed;
+    el.sbFriendsHint.hidden = authed;
+    el.sbToAccountBtn.hidden = false;
+
+    if (!authed) {
+      el.sbFriendsHintText.textContent = 'Увійдіть в акаунт, щоб додавати друзів і запрошувати їх на гру.';
+      return;
+    }
+
+    renderProfile();
+    renderStats();
+    renderRecent();
+    renderRequests();
+    renderInvites();
+    renderFriends();
+  }
+
+  function renderProfile() {
+    const name = (profile && profile.display_name) || 'Гравець';
+    const email = (profile && profile.email) || (session && session.user ? session.user.email : '');
+    el.sbProfileName.textContent = name;
+    el.sbProfileEmail.textContent = email;
+    if (document.activeElement !== el.sbNameEdit) el.sbNameEdit.value = name;
+  }
+
+  function renderStats() {
+    const dice = myResults.filter((r) => (r.tools || []).indexOf('dice') !== -1).length;
+    const score = myResults.filter((r) => (r.tools || []).indexOf('score') !== -1).length;
+    const rolls = myResults.reduce((sum, r) => sum + (Number(r.rolls) || 0), 0);
+    el.sbStatTotal.textContent = String(myResults.length);
+    el.sbStatDice.textContent = String(dice);
+    el.sbStatScore.textContent = String(score);
+    el.sbStatRolls.textContent = String(rolls);
+  }
+
+  function renderRecent() {
+    const list = el.sbRecentList;
+    list.innerHTML = '';
+    if (!myResults.length) {
+      list.appendChild(emptyRow('Ігор ще не було — зіграйте партію і закрийте її.'));
+      return;
+    }
+    myResults.slice(0, 8).forEach((r) => {
+      const tools = (r.tools || []).map((t) => TOOL_LABELS[t] || t).join(' + ') || 'Гра';
+      const when = formatDate(r.finished_at);
+      const names = Array.isArray(r.players)
+        ? r.players.map((p) => (p && p.name) || '').filter(Boolean).join(', ')
+        : '';
+      const { row } = makeRow(tools, [when, names].filter(Boolean).join(' · '));
+      const total = Array.isArray(r.players)
+        ? r.players.reduce((s, p) => s + (Number(p && p.total) || 0), 0)
+        : 0;
+      const badge = document.createElement('div');
+      badge.className = 'sb-item-badge';
+      badge.textContent = String(total);
+      row.appendChild(badge);
+      list.appendChild(row);
+    });
+  }
+
+  function renderRequests() {
+    const list = el.sbRequestsList;
+    list.innerHTML = '';
+    el.sbRequestsBlock.hidden = requestsIn.length === 0;
+    requestsIn.forEach((req) => {
+      const { row, actions } = makeRow(req.from.display_name || 'Гравець', req.from.email || '');
+      actions.appendChild(makeBtn('Прийняти', true, () => respondRequest(req.id, true)));
+      actions.appendChild(makeBtn('Відхилити', false, () => respondRequest(req.id, false)));
+      list.appendChild(row);
+    });
+  }
+
+  function renderInvites() {
+    const list = el.sbInvitesList;
+    list.innerHTML = '';
+    el.sbInvitesBlock.hidden = invitesIn.length === 0;
+    invitesIn.forEach((inv) => {
+      const { row, actions } = makeRow(inv.from.display_name || 'Гравець', `Просять зіграти: ${inv.gameType}`);
+      actions.appendChild(makeBtn('Прийняти', true, () => respondInvite(inv.id, true)));
+      actions.appendChild(makeBtn('Відхилити', false, () => respondInvite(inv.id, false)));
+      list.appendChild(row);
+    });
+  }
+
+  function renderFriends() {
+    const list = el.sbFriendsList;
+    list.innerHTML = '';
+    if (!friends.length) {
+      list.appendChild(emptyRow('Поки що немає друзів. Додайте за email вище.'));
+      return;
+    }
+    friends.forEach((f) => {
+      const games = friendResults.filter((r) => r.user_id === f.id).length;
+      const sub = [f.email, games ? `ігор: ${games}` : ''].filter(Boolean).join(' · ');
+      const { row, actions } = makeRow(f.display_name || 'Гравець', sub);
+      if (sentPending.has(f.id)) {
+        actions.appendChild(makeBtn('Запит надіслано', false, null, true));
+      } else {
+        actions.appendChild(makeBtn('Поіграти', true, () => sendInvite(f.id)));
+      }
+      list.appendChild(row);
+    });
+  }
+
+  function makeRow(name, sub) {
+    const row = document.createElement('div');
+    row.className = 'sb-item';
+
+    const main = document.createElement('div');
+    main.className = 'sb-item-main';
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'sb-item-name';
+    nameEl.textContent = name;
+
+    const subEl = document.createElement('div');
+    subEl.className = 'sb-item-sub';
+    subEl.textContent = sub;
+
+    main.appendChild(nameEl);
+    main.appendChild(subEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'sb-item-actions';
+
+    row.appendChild(main);
+    row.appendChild(actions);
+    return { row, actions };
+  }
+
+  function makeBtn(text, primary, onClick, disabled) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn' + (primary ? ' sb-primary' : '');
+    btn.textContent = text;
+    if (disabled) btn.disabled = true;
+    if (onClick) btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function emptyRow(text) {
+    const div = document.createElement('div');
+    div.className = 'sb-empty';
+    div.textContent = text;
+    return div;
+  }
+
+  // ---------- акаунт ----------
+
+  function bindAuth() {
+    el.sbTabCode.addEventListener('click', () => setAuthMode('code'));
+    el.sbTabLogin.addEventListener('click', () => setAuthMode('login'));
+    el.sbTabRegister.addEventListener('click', () => setAuthMode('register'));
+    el.sbAuthForm.addEventListener('submit', submitAuth);
+    el.sbResendBtn.addEventListener('click', sendOtp);
+    el.sbEmail.addEventListener('input', () => {
+      // змінили email після надсилання коду → почати спочатку
+      if (authMode === 'code' && otpSent) resetOtpUi();
+    });
+    el.sbSaveNameBtn.addEventListener('click', saveName);
+    el.sbSignOutBtn.addEventListener('click', () => { client.auth.signOut().catch(() => {}); });
+  }
+
+  function resetOtpUi() {
+    otpSent = false;
+    el.sbOtp.value = '';
+    el.sbOtpField.hidden = true;
+    el.sbResendBtn.hidden = true;
+    el.sbAuthSubmit.textContent = 'Надіслати код';
+    setStatus(el.sbOtpStatus, '', false);
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    const isCode = mode === 'code';
+    const isLogin = mode === 'login';
+    const isRegister = mode === 'register';
+    el.sbTabCode.classList.toggle('active', isCode);
+    el.sbTabLogin.classList.toggle('active', isLogin);
+    el.sbTabRegister.classList.toggle('active', isRegister);
+    el.sbPasswordField.hidden = isCode;
+    el.sbNameField.hidden = !isRegister;
+    resetOtpUi();
+    el.sbPassword.setAttribute('autocomplete', isLogin ? 'current-password' : 'new-password');
+    if (!isCode) {
+      el.sbAuthSubmit.textContent = isLogin ? 'Увійти' : 'Створити акаунт';
+    }
+    setStatus(el.sbAuthError, '', false);
+  }
+
+  async function submitAuth(e) {
+    e.preventDefault();
+    if (authBusy) return;
+    const email = el.sbEmail.value.trim();
+    if (!email) return setStatus(el.sbAuthError, 'Введіть email', true);
+    if (email.indexOf('@') === -1) return setStatus(el.sbAuthError, 'Введіть коректний email', true);
+
+    if (authMode === 'code') {
+      if (!otpSent) {
+        await sendOtp();
+      } else {
+        await verifyOtpCode();
+      }
+      return;
+    }
+
+    const password = el.sbPassword.value;
+    if (password.length < 6) return setStatus(el.sbAuthError, 'Пароль має бути щонайменше 6 символів', true);
+
+    authBusy = true;
+    el.sbAuthSubmit.disabled = true;
+    setStatus(el.sbAuthError, '', false);
+    try {
+      if (authMode === 'login') {
+        const { error } = await client.auth.signInWithPassword({ email, password });
+        if (error) throw new Error(mapAuthError(error.message));
+      } else {
+        const name = el.sbName.value.trim().slice(0, 30);
+        const { data, error } = await client.auth.signUp({
+          email,
+          password,
+          options: { data: { display_name: name } }
+        });
+        if (error) throw new Error(mapAuthError(error.message));
+        if (!data.session) {
+          throw new Error('Акаунт створено. Підтвердіть email або вимкніть «Confirm email» у Supabase.');
+        }
+        el.sbName.value = '';
+      }
+      el.sbPassword.value = '';
+    } catch (err) {
+      setStatus(el.sbAuthError, errMessage(err), true);
+    } finally {
+      authBusy = false;
+      el.sbAuthSubmit.disabled = false;
+    }
+  }
+
+  async function sendOtp() {
+    if (authBusy || !client) return;
+    const email = el.sbEmail.value.trim();
+    if (!email) return setStatus(el.sbAuthError, 'Введіть email', true);
+    if (email.indexOf('@') === -1) return setStatus(el.sbAuthError, 'Введіть коректний email', true);
+
+    authBusy = true;
+    el.sbAuthSubmit.disabled = true;
+    el.sbResendBtn.disabled = true;
+    setStatus(el.sbAuthError, '', false);
+    setStatus(el.sbOtpStatus, 'Надсилаю код…', false);
+    try {
+      const { error } = await client.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: true }
+      });
+      if (error) throw new Error(mapAuthError(error.message));
+      otpSent = true;
+      el.sbOtpField.hidden = false;
+      el.sbResendBtn.hidden = false;
+      el.sbAuthSubmit.textContent = 'Увійти';
+      setStatus(el.sbOtpStatus, `Код надіслано на ${email}. Перевірте пошту.`, false);
+      el.sbOtp.focus({ preventScroll: true });
+    } catch (err) {
+      setStatus(el.sbOtpStatus, '', false);
+      setStatus(el.sbAuthError, errMessage(err), true);
+    } finally {
+      authBusy = false;
+      el.sbAuthSubmit.disabled = false;
+      el.sbResendBtn.disabled = false;
+    }
+  }
+
+  async function verifyOtpCode() {
+    if (authBusy || !client) return;
+    const email = el.sbEmail.value.trim();
+    const token = el.sbOtp.value.replace(/\D/g, '');
+    if (token.length !== 6) return setStatus(el.sbAuthError, 'Введіть 6-значний код', true);
+
+    authBusy = true;
+    el.sbAuthSubmit.disabled = true;
+    el.sbResendBtn.disabled = true;
+    setStatus(el.sbAuthError, '', false);
+    try {
+      const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) throw new Error(mapAuthError(error.message));
+      el.sbOtp.value = '';
+      // сесія отримана → onAuthStateChange перемалює екран
+    } catch (err) {
+      setStatus(el.sbAuthError, errMessage(err), true);
+    } finally {
+      authBusy = false;
+      el.sbAuthSubmit.disabled = false;
+      el.sbResendBtn.disabled = false;
+    }
+  }
+
+  async function saveName() {
+    if (!session || dataBusy) return;
+    const name = el.sbNameEdit.value.trim().slice(0, 30);
+    if (!name) return setStatus(el.sbProfileStatus, 'Ім’я не може бути порожнім', true);
+    dataBusy = true;
+    setStatus(el.sbProfileStatus, 'Зберігаю…', false);
+    try {
+      const res = await client.from('profiles')
+        .update({ display_name: name })
+        .eq('id', session.user.id)
+        .select('id,email,display_name')
+        .single();
+      if (res.error) throw res.error;
+      profile = res.data;
+      renderProfile();
+      setStatus(el.sbProfileStatus, 'Збережено ✓', false);
+    } catch (err) {
+      setStatus(el.sbProfileStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+    }
+  }
+
+  // ---------- друзі ----------
+
+  function bindFriends() {
+    el.sbAddBtn.addEventListener('click', addFriend);
+    el.sbAddEmail.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addFriend();
+      }
+    });
+    el.sbToAccountBtn.addEventListener('click', () => {
+      const nav = document.getElementById('navAccount');
+      if (nav) nav.click();
+    });
+  }
+
+  async function addFriend() {
+    if (!client || !session || dataBusy) return;
+    const email = el.sbAddEmail.value.trim().toLowerCase();
+    if (!email || email.indexOf('@') === -1) {
+      return setStatus(el.sbAddStatus, 'Введіть коректний email', true);
+    }
+    dataBusy = true;
+    el.sbAddBtn.disabled = true;
+    setStatus(el.sbAddStatus, 'Шукаю…', false);
+    try {
+      const myId = session.user.id;
+
+      const pRes = await client.from('profiles')
+        .select('id,email,display_name')
+        .ilike('email', email)
+        .maybeSingle();
+      if (pRes.error) throw pRes.error;
+      const target = pRes.data;
+      if (!target) throw new Error('Немає такого користувача: він ще не заходив у BGameT.');
+      if (target.id === myId) throw new Error('Це ваш власний email.');
+
+      const rRes = await client.from('friend_requests')
+        .select('id,sender_id,receiver_id,status')
+        .or(`sender_id.eq.${myId},receiver_id.eq.${myId}`);
+      if (rRes.error) throw rRes.error;
+
+      const pair = (rRes.data || []).find((r) =>
+        (r.sender_id === myId && r.receiver_id === target.id) ||
+        (r.sender_id === target.id && r.receiver_id === myId));
+
+      if (pair) {
+        if (pair.status === 'accepted') throw new Error('Ви вже друзі.');
+        if (pair.sender_id === myId) {
+          const upd = await client.from('friend_requests')
+            .update({ status: 'pending' })
+            .eq('id', pair.id);
+          if (upd.error) throw upd.error;
+          el.sbAddEmail.value = '';
+          setStatus(el.sbAddStatus, 'Запит надіслано ще раз ✓', false);
+          await refreshAll();
+          return;
+        }
+        if (pair.status === 'pending') {
+          el.sbAddEmail.value = '';
+          setStatus(el.sbAddStatus, 'Вам уже надіслали запит у друзі — перевірте список нижче.', false);
+          await refreshAll();
+          return;
+        }
+        // sender = інший, status = declined → видаляю і створюю свій запит
+        const del = await client.from('friend_requests').delete().eq('id', pair.id);
+        if (del.error) throw del.error;
+      }
+
+      const ins = await client.from('friend_requests').insert({ sender_id: myId, receiver_id: target.id });
+      if (ins.error) throw ins.error;
+      el.sbAddEmail.value = '';
+      setStatus(el.sbAddStatus, 'Запит надіслано ✓', false);
+      await refreshAll();
+    } catch (err) {
+      setStatus(el.sbAddStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+      el.sbAddBtn.disabled = false;
+    }
+  }
+
+  async function respondRequest(id, accept) {
+    if (dataBusy) return;
+    dataBusy = true;
+    try {
+      const res = await client.from('friend_requests')
+        .update({ status: accept ? 'accepted' : 'declined' })
+        .eq('id', id);
+      if (res.error) throw res.error;
+      await refreshAll();
+      setStatus(el.sbAddStatus, accept ? 'Ви друзі ✓' : 'Запит відхилено', false);
+    } catch (err) {
+      setStatus(el.sbAddStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+    }
+  }
+
+  async function sendInvite(friendId) {
+    if (dataBusy) return;
+    dataBusy = true;
+    try {
+      const res = await client.from('game_invites').insert({
+        sender_id: session.user.id,
+        receiver_id: friendId,
+        game_type: inviteGameType()
+      });
+      if (res.error) throw res.error;
+      await refreshAll();
+      setStatus(el.sbAddStatus, 'Запрошення поіграти надіслано ✓', false);
+    } catch (err) {
+      setStatus(el.sbAddStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+    }
+  }
+
+  async function respondInvite(id, accept) {
+    if (dataBusy) return;
+    dataBusy = true;
+    try {
+      const res = await client.from('game_invites')
+        .update({ status: accept ? 'accepted' : 'declined' })
+        .eq('id', id);
+      if (res.error) throw res.error;
+      await refreshAll();
+      setStatus(el.sbAddStatus, accept ? 'Запрошення прийнято ✓' : 'Запрошення відхилено', false);
+    } catch (err) {
+      setStatus(el.sbAddStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+    }
+  }
+
+  // ---------- статистика ----------
+
+  async function gameEnded(summary) {
+    if (!client || !session || !summary) return;
+    try {
+      const res = await client.from('game_results').insert({
+        user_id: session.user.id,
+        tools: summary.tools || [],
+        rolls: summary.rolls || 0,
+        players: summary.players || [],
+        finished_at: summary.finishedAt || new Date().toISOString()
+      });
+      if (res.error) throw res.error;
+      const seq = refreshSeq;
+      await loadAll(seq);
+      if (seq === refreshSeq) render();
+    } catch (err) {
+      // статистика не критична для локальної гри
+    }
+  }
+
+  function inviteGameType() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const s = raw ? JSON.parse(raw) : null;
+      const cfg = (s && s.gameConfig) || { dice: true, score: true };
+      const names = [];
+      if (cfg.dice) names.push(TOOL_LABELS.dice);
+      if (cfg.score) names.push(TOOL_LABELS.score);
+      return names.join(' + ') || 'Гра';
+    } catch (err) {
+      return 'Гра';
+    }
+  }
+
+  // ---------- утиліти ----------
+
+  function setStatus(node, text, isError) {
+    if (!node) return;
+    node.textContent = text || '';
+    node.hidden = !text;
+    node.classList.toggle('sb-error', !!isError);
+  }
+
+  function errMessage(err) {
+    if (!err) return 'Сталася помилка';
+    return err.message || String(err);
+  }
+
+  function mapAuthError(msg) {
+    const m = String(msg || '');
+    if (m.indexOf('Invalid login credentials') !== -1) return 'Невірний email або пароль';
+    if (m.indexOf('User already registered') !== -1) return 'Користувач із таким email уже зареєстрований';
+    if (m.indexOf('Password should be') !== -1) return 'Пароль має бути щонайменше 6 символів';
+    if (m.indexOf('Token has expired') !== -1 || m.indexOf('otp_expired') !== -1 || m.indexOf('OTP expired') !== -1) return 'Код невірний або прострочений — надішліть новий';
+    if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email (або вимкніть «Confirm email» у Supabase)';
+    if (m.indexOf('rate limit') !== -1 || m.indexOf('Rate limit') !== -1) return 'Забагато листів — зачекайте хвилину';
+    if (m.indexOf('Failed to fetch') !== -1 || m.indexOf('NetworkError') !== -1) return 'Немає інтернет-з’єднання';
+    return m;
+  }
+
+  function formatDate(iso) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('uk-UA', {
+      day: '2-digit', month: '2-digit', year: '2-digit',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  window.BGameTsb = { init, gameEnded };
+})();

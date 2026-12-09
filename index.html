@@ -25,6 +25,7 @@
         <span class="brand-name">BGameT</span>
       </div>
 
+      <!--
       <div class="top-actions">
         <button type="button" class="icon-btn" id="historyBtn" aria-label="Історія" aria-haspopup="dialog" aria-controls="historyScreen">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -39,12 +40,15 @@
           </svg>
         </button>
       </div>
+      -->
     </header>
 
-    <div class="view-switch" role="tablist" aria-label="Інструменти">
-      <button type="button" class="view-tab active" id="tabDice" role="tab" aria-selected="true" aria-controls="diceView">Кубики</button>
-      <button type="button" class="view-tab" id="tabScores" role="tab" aria-selected="false" aria-controls="scoresView">Бали</button>
-    </div>
+    <!--
+    <div class="screen" id="screenGame">
+      <div class="view-switch" role="tablist" aria-label="Інструменти">
+        <button type="button" class="view-tab active" id="tabDice" role="tab" aria-selected="true" aria-controls="diceView">Кубики</button>
+        <button type="button" class="view-tab" id="tabScores" role="tab" aria-selected="false" aria-controls="scoresView">Бали</button>
+      </div>
 
     <main class="main" id="diceView">
       <div class="roll-area" aria-label="Поле кубиків">
@@ -133,6 +137,279 @@
 
       <div class="players-list" id="playersList" aria-live="polite"></div>
     </main>
+    </div>
+    -->
+
+    <section class="screen" id="screenGame" hidden>
+      <div class="game-toolbar">
+        <h2 class="scores-title">Активна гра</h2>
+        <div class="row-inline">
+          <button type="button" class="mini-btn" id="newGameSetupBtn">Налаштувати</button>
+          <button type="button" class="mini-btn" id="closeGameBtn">Закрити гру</button>
+        </div>
+      </div>
+
+      <div class="placeholder-card" id="noGameCard">
+        <h2>Гра не запущена</h2>
+        <p class="hint">Відкрий «Каталог» і натисни «Нова гра».</p>
+      </div>
+
+      <div class="game-tools" id="gameTools" data-layout="switch" hidden>
+        <div class="tool-panel" id="diceToolPanel">
+          <div class="view-switch" role="tablist" aria-label="Інструменти" id="toolSwitch">
+            <button type="button" class="view-tab active" id="tabDice" role="tab" aria-selected="true" aria-controls="diceView">Кубики</button>
+            <button type="button" class="view-tab" id="tabScores" role="tab" aria-selected="false" aria-controls="scoresView">Рахунок</button>
+          </div>
+
+          <main class="main" id="diceView">
+            <div class="roll-area" aria-label="Поле кубиків">
+              <div class="dice-area" id="diceArea" aria-live="polite">
+                <div class="dice-placeholder">
+                  <span class="placeholder-icon" aria-hidden="true">🎲</span>
+                  <span class="placeholder-text">Натисніть «Кинути»</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="actions-row">
+              <button type="button" class="roll-btn" id="rollBtn">Кинути</button>
+              <button type="button" class="icon-btn action-btn" id="selectAllBtn" aria-label="Виділити всі" title="Виділити всі">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+              </button>
+              <button type="button" class="icon-btn action-btn" id="rerollSelectedBtn" aria-label="Перекинути вибрані" title="Перекинути вибрані" hidden>
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M20 12a8 8 0 1 1-2.34-5.66L20 9"/></svg>
+              </button>
+              <button type="button" class="icon-btn action-btn" id="formulaBtn" aria-label="Формула" title="Формула">
+                <span class="fx-label" aria-hidden="true">fx</span>
+              </button>
+              <button type="button" class="icon-btn action-btn" id="resetBtn" aria-label="Скинути" title="Скинути">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M7 6l1 14h8l1-14"/></svg>
+              </button>
+            </div>
+
+            <div class="selection-bar" id="selectionBar" hidden>
+              <span id="selectionText">Вибрано: 0</span>
+              <div class="color-row" id="colorRow">
+                <button type="button" class="color-dot" data-color="" aria-label="Без кольору"></button>
+                <button type="button" class="color-dot" data-color="red" style="--dot:#ef4444" aria-label="Червоний"></button>
+                <button type="button" class="color-dot" data-color="orange" style="--dot:#f97316" aria-label="Помаранчевий"></button>
+                <button type="button" class="color-dot" data-color="green" style="--dot:#10b981" aria-label="Зелений"></button>
+                <button type="button" class="color-dot" data-color="blue" style="--dot:#0ea5e9" aria-label="Синій"></button>
+                <button type="button" class="color-dot" data-color="purple" style="--dot:#a855f7" aria-label="Фіолетовий"></button>
+              </div>
+            </div>
+
+            <div class="result-bar" id="resultBar">
+              <span class="result-label">Результат</span>
+              <strong class="result-value" id="resultValue">0</strong>
+            </div>
+          </main>
+        </div>
+
+        <div class="tool-panel" id="scoreToolPanel">
+          <main class="main score-main" id="scoresView">
+            <div class="timer-card compact">
+              <div class="timer-compact-row">
+                <div class="timer-compact-left">
+                  <span class="timer-label">Хід:</span>
+                  <strong class="timer-player" id="timerPlayerName">Гравець 1</strong>
+                </div>
+                <div class="timer-display" id="timerDisplay">00:30</div>
+                <div class="timer-compact-actions">
+                  <button type="button" class="mini-btn" id="timerMinus10">-10</button>
+                  <button type="button" class="mini-btn primary" id="timerToggleBtn">Старт</button>
+                  <button type="button" class="mini-btn" id="timerPlus10">+10</button>
+                  <button type="button" class="mini-btn" id="timerResetBtn">↺</button>
+                  <button type="button" class="mini-btn primary" id="timerNextBtn">Хід ➜</button>
+                  <button type="button" class="mini-btn" id="timerSettingsBtn" aria-label="Налаштування таймера" title="Налаштування таймера">⚙</button>
+                </div>
+              </div>
+              <div class="timer-bar"><div class="timer-bar-fill" id="timerBarFill"></div></div>
+            </div>
+
+            <div class="scores-top">
+              <h2 class="scores-title">Рахунок</h2>
+              <div class="scores-actions">
+                <button type="button" class="icon-btn action-btn" id="addPlayerBtn" aria-label="Додати гравця" title="Додати гравця">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                </button>
+                <button type="button" class="icon-btn action-btn" id="resetScoresBtn" aria-label="Скинути бали" title="Скинути бали">
+                  <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M7 6l1 14h8l1-14"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="counters-setup">
+              <span class="counters-title">Кількість лічильників для всіх гравців</span>
+              <div class="counter-picker">
+                <button type="button" class="mini-btn" id="globalCountersMinus">−</button>
+                <span class="counter-count" id="globalCountersValue">1</span>
+                <button type="button" class="mini-btn" id="globalCountersPlus">+</button>
+              </div>
+            </div>
+
+            <div class="players-list" id="playersList" aria-live="polite"></div>
+          </main>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" id="screenCatalog">
+      <div class="placeholder-card">
+        <h2>Каталог</h2>
+        <p class="hint">Тут буде каталог ігор.</p>
+      </div>
+
+      <div class="catalog-actions">
+        <button type="button" class="catalog-btn secondary" id="createGameBtn">Створити гру</button>
+        <button type="button" class="catalog-btn primary" id="newGameBtn">Нова гра</button>
+      </div>
+    </section>
+
+    <section class="screen" id="screenFriends" hidden>
+      <div class="placeholder-card" id="sbFriendsHint" hidden>
+        <h2>Друзі</h2>
+        <p class="hint" id="sbFriendsHintText">Увійдіть в акаунт, щоб додавати друзів.</p>
+        <div class="sb-hint-actions">
+          <button type="button" class="roll-btn" id="sbToAccountBtn">До акаунта</button>
+        </div>
+      </div>
+
+      <div class="placeholder-card" id="sbFriendsCard" hidden>
+        <div class="sb-card-head">
+          <h2>Друзі</h2>
+        </div>
+        <div class="sb-row">
+          <input class="formula-input" id="sbAddEmail" type="email" inputmode="email" placeholder="email друга" maxlength="100">
+          <button type="button" class="mini-btn sb-primary" id="sbAddBtn">Додати</button>
+        </div>
+        <p class="sb-status" id="sbAddStatus" hidden></p>
+
+        <div id="sbRequestsBlock" hidden>
+          <p class="sb-section-title">Запити в друзі</p>
+          <div class="sb-list" id="sbRequestsList"></div>
+        </div>
+
+        <div id="sbInvitesBlock" hidden>
+          <p class="sb-section-title">Просять поіграти</p>
+          <div class="sb-list" id="sbInvitesList"></div>
+        </div>
+
+        <p class="sb-section-title">Мої друзі</p>
+        <div class="sb-list" id="sbFriendsList"></div>
+      </div>
+    </section>
+
+    <section class="screen" id="screenAccount" hidden>
+      <div class="placeholder-card" id="sbOfflineCard" hidden>
+        <h2>Акаунт</h2>
+        <p class="hint">Офлайн-режим: щоб увійти, додай ключі Supabase у <code>config.js</code>. Додаток і без них працює локально.</p>
+      </div>
+
+      <div class="placeholder-card" id="sbAuthCard" hidden>
+        <h2>Акаунт</h2>
+        <div class="sb-auth-tabs" role="tablist" aria-label="Спосіб входу">
+          <button type="button" class="seg-btn active" id="sbTabCode">По коду</button>
+          <button type="button" class="seg-btn" id="sbTabLogin">З паролем</button>
+          <button type="button" class="seg-btn" id="sbTabRegister">Реєстрація</button>
+        </div>
+        <form class="sb-form" id="sbAuthForm" novalidate>
+          <p class="label">Email</p>
+          <input class="formula-input" id="sbEmail" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com">
+
+          <div id="sbPasswordField" hidden>
+            <p class="label">Пароль</p>
+            <input class="formula-input" id="sbPassword" type="password" autocomplete="current-password" placeholder="Щонайменше 6 символів">
+          </div>
+
+          <div id="sbNameField" hidden>
+            <p class="label">Ім’я</p>
+            <input class="formula-input" id="sbName" type="text" autocomplete="nickname" maxlength="30" placeholder="Як тебе називати">
+          </div>
+
+          <div id="sbOtpField" hidden>
+            <p class="label">Код з листа</p>
+            <input class="formula-input sb-otp-input" id="sbOtp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
+          </div>
+
+          <p class="sb-status" id="sbOtpStatus" hidden></p>
+          <p class="sb-error" id="sbAuthError" hidden></p>
+
+          <button type="submit" class="roll-btn sb-submit" id="sbAuthSubmit">Надіслати код</button>
+          <button type="button" class="mini-btn sb-submit" id="sbResendBtn" hidden>Надіслати код ще раз</button>
+        </form>
+      </div>
+
+      <div class="placeholder-card" id="sbProfileCard" hidden>
+        <div class="sb-card-head">
+          <div class="sb-card-id">
+            <h2 id="sbProfileName">Гравець</h2>
+            <p class="hint" id="sbProfileEmail"></p>
+          </div>
+          <button type="button" class="mini-btn" id="sbSignOutBtn">Вийти</button>
+        </div>
+
+        <div class="sb-row">
+          <input class="formula-input" id="sbNameEdit" type="text" maxlength="30" placeholder="Ім’я">
+          <button type="button" class="mini-btn sb-primary" id="sbSaveNameBtn">Зберегти</button>
+        </div>
+        <p class="sb-status" id="sbProfileStatus" hidden></p>
+
+        <p class="sb-section-title">Статистика ігор</p>
+        <div class="sb-stats">
+          <div class="sb-stat"><span>Усього ігор</span><b id="sbStatTotal">0</b></div>
+          <div class="sb-stat"><span>Кубики</span><b id="sbStatDice">0</b></div>
+          <div class="sb-stat"><span>Рахунок</span><b id="sbStatScore">0</b></div>
+          <div class="sb-stat"><span>Бросків кубиків</span><b id="sbStatRolls">0</b></div>
+        </div>
+
+        <p class="sb-section-title">Останні ігри</p>
+        <div class="sb-list" id="sbRecentList"></div>
+      </div>
+    </section>
+
+    <div class="new-game-sheet" id="newGameScreen" hidden>
+      <div class="sheet-head">
+        <h2 id="newGameTitle">Нова гра</h2>
+        <button type="button" class="close-btn" id="closeNewGameBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="setup-block">
+        <p class="label">Інструменти</p>
+        <div class="choice-grid">
+          <label class="choice-card"><input type="checkbox" id="toolDiceCheck" checked> <span>Кубики</span></label>
+          <label class="choice-card"><input type="checkbox" id="toolScoreCheck" checked> <span>Рахунок / таймер</span></label>
+        </div>
+      </div>
+      <div class="setup-block" id="layoutSetupBlock">
+        <p class="label">Як показувати</p>
+        <div class="choice-grid">
+          <label class="choice-card"><input type="radio" name="toolLayout" value="split" checked> <span>Одночасно</span></label>
+          <label class="choice-card"><input type="radio" name="toolLayout" value="switch"> <span>Перемикач</span></label>
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <button type="button" class="roll-btn" id="startGameBtn" style="width:100%; max-width:none;">Грати</button>
+      </div>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Головна навігація">
+      <button type="button" class="nav-btn" data-screen="game" id="navGame">
+        <span class="nav-icon">🎲</span>
+        <span class="nav-label">Активна гра</span>
+      </button>
+      <button type="button" class="nav-btn active" data-screen="catalog" id="navCatalog">
+        <span class="nav-icon">📚</span>
+        <span class="nav-label">Каталог</span>
+      </button>
+      <button type="button" class="nav-btn" data-screen="friends" id="navFriends">
+        <span class="nav-icon">👥</span>
+        <span class="nav-label">Друзі</span>
+      </button>
+      <button type="button" class="nav-btn" data-screen="account" id="navAccount">
+        <span class="nav-icon">👤</span>
+        <span class="nav-label">Акаунт</span>
+      </button>
+    </nav>
   </div>
 
   <div class="overlay" id="settingsScreen" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
@@ -238,6 +515,8 @@
     </div>
   </div>
 
+
+
   <div class="overlay overlay-modal" id="playerOpsScreen" role="dialog" aria-modal="true" aria-labelledby="playerOpsTitle" hidden>
     <div class="overlay-panel">
       <div class="overlay-head">
@@ -267,6 +546,9 @@
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
+  <script src="./config.js"></script>
+  <script src="./sb.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
