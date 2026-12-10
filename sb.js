@@ -761,10 +761,10 @@
   function lockErrorMessage(err) {
     const name = err && err.name;
     if (name === 'NotAllowedError' || name === 'AbortError') {
-      return 'Підтвердження скасовано або час вичерпано.';
+      return 'Біометрія не спрацювала: підтвердження скасовано, немає блокування екрана або минув час. Скористайтеся паролем чи кодом з email.';
     }
     if (name === 'NotSupportedError' || name === 'SecurityError') {
-      return 'Цей браузер не може використати біометрію.';
+      return 'Цей браузер не може використати біометрію. Скористайтеся паролем або кодом з email.';
     }
     return errMessage(err);
   }
