@@ -8,7 +8,7 @@
 //   1) виконай supabase/schema.sql у SQL Editor;
 //   2) встав вміст supabase/email-template.html у
 //      Authentication → Email Templates → «Magic Link»
-//      (тоді «По коду» надсилає 6-значний код замість посилання).
+//      (тоді «По листу» надсилає 6-значний код замість посилання).
 //   3) для входу з паролем: Authentication → Providers → Email →
 //      вимкни "Confirm email" (з file:// лист підтвердження не дійде).
 //
