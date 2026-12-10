@@ -134,6 +134,17 @@
   const toolDiceCheck = document.getElementById('toolDiceCheck');
   const toolScoreCheck = document.getElementById('toolScoreCheck');
   const layoutSetupBlock = document.getElementById('layoutSetupBlock');
+  const quickDiceBlock = document.getElementById('quickDiceBlock');
+  const quickScoreBlock = document.getElementById('quickScoreBlock');
+  const quickDiceCount = document.getElementById('quickDiceCount');
+  const quickDiceSides = document.getElementById('quickDiceSides');
+  const quickDiceZero = document.getElementById('quickDiceZero');
+  const quickScoreCounters = document.getElementById('quickScoreCounters');
+  const quickCounterNames = document.getElementById('quickCounterNames');
+  const quickTimerEnabled = document.getElementById('quickTimerEnabled');
+  const quickTimerRow = document.getElementById('quickTimerRow');
+  const quickTimerSeconds = document.getElementById('quickTimerSeconds');
+  const quickTimerPenalty = document.getElementById('quickTimerPenalty');
 
   // Catalog / editor
   const catalogList = document.getElementById('catalogList');
@@ -328,6 +339,7 @@
     if (createGameBtn) createGameBtn.addEventListener('click', () => openGameEditor());
     if (toolDiceCheck) toolDiceCheck.addEventListener('change', syncSetupUi);
     if (toolScoreCheck) toolScoreCheck.addEventListener('change', syncSetupUi);
+    if (quickTimerEnabled) quickTimerEnabled.addEventListener('change', syncSetupUi);
 
     // Catalog
     if (catalogTabLocal) catalogTabLocal.addEventListener('click', () => setCatalogMode('local'));
@@ -1289,14 +1301,27 @@
 
   function syncSetupUi() {
     if (!toolDiceCheck || !toolScoreCheck || !layoutSetupBlock) return;
-    const count = (toolDiceCheck.checked ? 1 : 0) + (toolScoreCheck.checked ? 1 : 0);
+    const diceOn = !!toolDiceCheck.checked;
+    const scoreOn = !!toolScoreCheck.checked;
+    const count = (diceOn ? 1 : 0) + (scoreOn ? 1 : 0);
     layoutSetupBlock.hidden = count < 2;
+    if (quickDiceBlock) quickDiceBlock.hidden = !diceOn;
+    if (quickScoreBlock) quickScoreBlock.hidden = !scoreOn;
+    if (quickTimerRow) quickTimerRow.hidden = !(quickTimerEnabled && quickTimerEnabled.checked);
   }
 
   function openNewGameSetup() {
     if (!newGameScreen) return;
     if (toolDiceCheck) toolDiceCheck.checked = !!state.gameConfig.dice;
     if (toolScoreCheck) toolScoreCheck.checked = !!state.gameConfig.score;
+    if (quickDiceCount) quickDiceCount.value = String(state.count || 2);
+    if (quickDiceSides) quickDiceSides.value = String(state.sides || 6);
+    if (quickDiceZero) quickDiceZero.checked = !!state.allowZero;
+    if (quickScoreCounters) quickScoreCounters.value = String(getGlobalCounterCount());
+    if (quickCounterNames) quickCounterNames.value = (state.players[0] && state.players[0].counters ? state.players[0].counters.map(c=>c.label).join(', ') : '');
+    if (quickTimerEnabled) quickTimerEnabled.checked = !!state.timerDuration && state.timerDuration > 0;
+    if (quickTimerSeconds) quickTimerSeconds.value = String(state.timerDuration || 30);
+    if (quickTimerPenalty) quickTimerPenalty.value = String(state.timerPenalty || 0);
     const layout = state.gameConfig.layout === 'switch' ? 'switch' : 'split';
     const radio = document.querySelector(`input[name="toolLayout"][value="${layout}"]`);
     if (radio) radio.checked = true;
@@ -1308,17 +1333,53 @@
     const dice = !!(toolDiceCheck && toolDiceCheck.checked);
     const score = !!(toolScoreCheck && toolScoreCheck.checked);
     if (!dice && !score) {
-      // мінімум один інструмент
       if (toolDiceCheck) toolDiceCheck.checked = true;
     }
     const finalDice = !!(toolDiceCheck && toolDiceCheck.checked);
     const finalScore = !!(toolScoreCheck && toolScoreCheck.checked);
     const layout = (finalDice && finalScore) ? getSelectedLayoutFromSetup() : 'switch';
     state.gameConfig = { dice: finalDice, score: finalScore, layout };
+
+    if (finalDice) {
+      state.count = clampInt(quickDiceCount && quickDiceCount.value, MIN_DICE, MAX_DICE, 2);
+      state.sides = clampInt(quickDiceSides && quickDiceSides.value, MIN_SIDES, MAX_SIDES, 6);
+      state.allowZero = !!(quickDiceZero && quickDiceZero.checked);
+      if (state.sides > 9) state.displayMode = 'numbers';
+      ensureDiceCount();
+      const minVal = state.allowZero ? 0 : 1;
+      state.dice.forEach((d) => { d.value = clampInt(d.value, minVal, state.sides, minVal); d.selected = false; });
+    }
+
+    if (finalScore) {
+      const names = (quickCounterNames ? quickCounterNames.value : '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 12);
+      const counterCount = clampInt(quickScoreCounters && quickScoreCounters.value, 1, 12, names.length || 1);
+      state.players.forEach((p, i) => {
+        ensurePlayerShape(p, i);
+        while (p.counters.length < counterCount) {
+          const nextIndex = p.counters.length;
+          const nextLabel = names[nextIndex] || (nextIndex < 26 ? String.fromCharCode(65 + nextIndex) : `C${nextIndex + 1}`);
+          p.counters.push({ id: makeId('c'), label: nextLabel, value: 0 });
+        }
+        if (p.counters.length > counterCount) p.counters.length = counterCount;
+        p.counters.forEach((c, idx) => { c.value = 0; if (names[idx]) c.label = names[idx]; });
+        p.score = 0;
+      });
+      const tEnabled = !!(quickTimerEnabled && quickTimerEnabled.checked);
+      state.timerDuration = tEnabled ? clampInt(quickTimerSeconds && quickTimerSeconds.value, 5, 9999, 30) : clampInt(quickTimerSeconds && quickTimerSeconds.value, 5, 9999, 30);
+      state.timerLeft = state.timerDuration;
+      state.timerPenalty = tEnabled ? clampInt(quickTimerPenalty && quickTimerPenalty.value, 0, 999, 0) : 0;
+      state.timerRunning = false;
+      state.activePlayerIndex = 0;
+    }
+
     state.gameActive = true;
     saveState();
     if (newGameScreen) newGameScreen.hidden = true;
     applyGameConfig();
+    renderSettings();
+    renderDice();
+    renderPlayers();
+    renderTimer();
     setScreen('game');
   }
 

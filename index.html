@@ -407,6 +407,33 @@
           <label class="choice-card"><input type="checkbox" id="toolScoreCheck" checked> <span>Рахунок / таймер</span></label>
         </div>
       </div>
+
+      <div class="setup-block" id="quickDiceBlock">
+        <p class="label">Кубики</p>
+        <div class="editor-row">
+          <label class="editor-field"><span>Кількість</span><input class="formula-input" id="quickDiceCount" type="number" min="1" max="9" value="2"></label>
+          <label class="editor-field"><span>Грані (d)</span><input class="formula-input" id="quickDiceSides" type="number" min="2" max="64" value="6"></label>
+        </div>
+        <div class="choice-grid" style="margin-top:10px;">
+          <label class="choice-card"><input type="checkbox" id="quickDiceZero"> <span>Дозволити 0</span></label>
+        </div>
+      </div>
+
+      <div class="setup-block" id="quickScoreBlock">
+        <p class="label">Рахунок / таймер</p>
+        <div class="editor-row">
+          <label class="editor-field"><span>Лічильники</span><input class="formula-input" id="quickScoreCounters" type="number" min="1" max="12" value="1"></label>
+          <label class="editor-field"><span>Назви (через кому)</span><input class="formula-input" id="quickCounterNames" type="text" maxlength="80" placeholder="Очки, Монети"></label>
+        </div>
+        <div class="choice-grid" style="margin-top:10px;">
+          <label class="choice-card"><input type="checkbox" id="quickTimerEnabled"> <span>Таймер ходу</span></label>
+        </div>
+        <div class="editor-row" id="quickTimerRow" style="margin-top:10px;">
+          <label class="editor-field"><span>Секунд на хід</span><input class="formula-input" id="quickTimerSeconds" type="number" min="5" max="9999" value="30"></label>
+          <label class="editor-field"><span>Штраф (−)</span><input class="formula-input" id="quickTimerPenalty" type="number" min="0" max="999" value="0"></label>
+        </div>
+      </div>
+
       <div class="setup-block" id="layoutSetupBlock">
         <p class="label">Як показувати</p>
         <div class="choice-grid">
