@@ -1,8 +1,4 @@
 -- BGameT — схема Supabase (виконати один раз у SQL Editor)
---
--- Після виконання рекомендується:
---   Authentication → Sign In / Providers → Email → вимкнути "Confirm email"
---   (додаток відкривається як file://, лист підтвердження туди не дійде).
 
 -- Профілі (заповнюються клієнтом після входу)
 create table if not exists public.profiles (
@@ -92,7 +88,6 @@ create policy "friend_requests_update" on public.friend_requests
   using (sender_id = auth.uid() or receiver_id = auth.uid())
   with check (sender_id = auth.uid() or receiver_id = auth.uid());
 
--- відхилений запит можна видалити (щоб надіслати новий)
 drop policy if exists "friend_requests_delete" on public.friend_requests;
 create policy "friend_requests_delete" on public.friend_requests
   for delete to authenticated
