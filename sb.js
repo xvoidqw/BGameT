@@ -153,7 +153,8 @@
     if (m.indexOf('invalid') !== -1 || m.indexOf('not found') !== -1) {
       return 'Посилання недійсне. Надішліть новий лист.';
     }
-    return 'Не вдалося увійти за посиланням: ' + raw;
+    return 'Не вдалося увійти за посиланням. Спробуйте ще раз.';
+
   }
 
   async function handleAuthRedirect() {
@@ -205,7 +206,7 @@
       if (consumeSettingsUnlockFlag()) pendingSettingsUnlock = true;
       cleanAuthUrl();
     } catch (err) {
-      redirectError = mapRedirectError(errMessage(err));
+      redirectError = mapRedirectError(err && err.message ? err.message : err);
       cleanAuthUrl();
     }
     render();
@@ -369,7 +370,7 @@
       el.sbProfileCard.hidden = true;
       el.sbFriendsHint.hidden = false;
       el.sbFriendsCard.hidden = true;
-      el.sbFriendsHintText.textContent = 'Офлайн-режим: додай ключі Supabase у config.js, щоб грати з друзями.';
+      el.sbFriendsHintText.textContent = 'Онлайн-функції зараз недоступні. Локальна гра працює без них.';
       el.sbToAccountBtn.hidden = true;
       return;
     }
@@ -1135,7 +1136,7 @@
         });
         if (error) throw new Error(mapAuthError(error.message));
         if (!data.session) {
-          throw new Error('Акаунт створено. Підтвердіть email або вимкніть «Confirm email» у Supabase.');
+          throw new Error('Акаунт створено. Залишилось підтвердити email — відкрийте лист і натисніть посилання.');
         }
         el.sbName.value = '';
       }
@@ -1175,7 +1176,7 @@
       el.sbResendBtn.hidden = false;
       el.sbAuthSubmit.textContent = 'Увійти';
       setStatus(el.sbOtpStatus,
-        `Лист надіслано на ${email}. Натисніть у листі «Sign in» — ви повернетеся у додаток. Або введіть 6-значний код, якщо він є в листі.`, false);
+        `Лист надіслано на ${email}. Натисніть у листі посилання для входу — ви повернетеся у BGameT. Або введіть 6-значний код, якщо він є в листі.`, false);
       el.sbOtp.focus({ preventScroll: true });
     } catch (err) {
       setStatus(el.sbOtpStatus, '', false);
@@ -1193,7 +1194,7 @@
     const token = el.sbOtp.value.replace(/\D/g, '');
     if (token.length !== 6) {
       setStatus(el.sbAuthError,
-        'Відкрийте лист і натисніть «Sign in» — ви ввійдете автоматично. Або введіть 6-значний код, якщо він є в листі.', true);
+        'Відкрийте лист і натисніть посилання для входу — ви ввійдете автоматично. Або введіть 6-значний код, якщо він є в листі.', true);
       return;
     }
 
@@ -1625,8 +1626,12 @@
   }
 
   function errMessage(err) {
-    if (!err) return 'Сталася помилка';
-    return err.message || String(err);
+    if (!err) return 'Сталася помилка. Спробуйте ще раз.';
+    const raw = err.message ? String(err.message) : String(err);
+    // Уже зрозуміле повідомлення українською не перекладаємо повторно.
+    if (/[\u0400-\u04FF]/.test(raw)) return raw;
+    try { console.warn('[BGameT]', raw); } catch (e) { /* ignore */ }
+    return mapAuthError(raw);
   }
 
   function mapAuthError(msg) {
@@ -1636,11 +1641,18 @@
     if (m.indexOf('Password should be') !== -1) return 'Пароль має бути щонайменше 6 символів';
     if (m.indexOf('different from the old password') !== -1) return 'Новий пароль має відрізнятися від старого';
     if (m.indexOf('Token has expired') !== -1 || m.indexOf('otp_expired') !== -1 || m.indexOf('OTP expired') !== -1) return 'Код невірний або прострочений — надішліть новий';
-    if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email (або вимкніть «Confirm email» у Supabase)';
+    if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email — відкрийте лист і натисніть посилання';
     if (m.indexOf('rate limit') !== -1 || m.indexOf('Rate limit') !== -1) return 'Забагато листів — зачекайте хвилину';
     if (m.indexOf('security purposes') !== -1) return 'Зачекайте кілька секунд перед повторною спробою';
-    if (m.indexOf('Failed to fetch') !== -1 || m.indexOf('NetworkError') !== -1) return 'Немає інтернет-з’єднання';
-    return m;
+    if (m.indexOf('Failed to fetch') !== -1 || m.indexOf('NetworkError') !== -1 || m.indexOf('Load failed') !== -1) return 'Немає інтернет-з’єднання';
+    if (m.indexOf('Invalid email') !== -1 || m.indexOf('invalid format') !== -1) return 'Перевірте адресу email';
+    if (m.indexOf('User not found') !== -1) return 'Акаунт із таким email не знайдено';
+    if (m.indexOf('JWT') !== -1 || m.indexOf('session') !== -1 || m.indexOf('Session') !== -1) return 'Сесія завершилася — увійдіть ще раз';
+    if (m.indexOf('permission denied') !== -1 || m.indexOf('row-level security') !== -1) return 'Немає доступу до цієї дії';
+    if (m.indexOf('duplicate key') !== -1) return 'Це вже додано';
+    if (m.indexOf('timeout') !== -1 || m.indexOf('Timeout') !== -1) return 'Сервер не відповідає. Спробуйте ще раз';
+    if (m.indexOf('Database error') !== -1) return 'Тимчасова помилка. Спробуйте ще раз';
+    return 'Щось пішло не так. Спробуйте ще раз.';
   }
 
   function formatDate(iso) {

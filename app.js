@@ -643,7 +643,7 @@
     const list = catalogMode === 'public' ? publicCatalog : catalog;
     if (catalogSubtitle) {
       catalogSubtitle.textContent = catalogMode === 'public'
-        ? 'Спільні ігри з Supabase. Можна грати навіть без акаунта.'
+        ? 'Спільні ігри BGameT. Можна грати навіть без акаунта.'
         : 'Локальні ігри зберігаються на цьому пристрої.';
     }
     catalogList.innerHTML = '';
@@ -1049,7 +1049,7 @@
       const sb = window.BGameTsb && window.BGameTsb.getClient ? window.BGameTsb.getClient() : null;
       if (!sb) {
         publicCatalog = [];
-        if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Спільний каталог недоступний (немає з’єднання з Supabase).'; }
+        if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Спільний каталог зараз недоступний. Перевірте інтернет.'; }
         return;
       }
       const { data, error } = await sb
@@ -1071,14 +1071,14 @@
       renderCatalog();
     } catch (err) {
       publicCatalog = [];
-      if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Не вдалося завантажити спільні ігри. ' + (err && err.message ? err.message : ''); }
+      if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Не вдалося завантажити спільні ігри. Спробуйте пізніше.'; }
     }
   }
 
   async function publishGame(game) {
     const g = normalizeGame(game, 'local');
     const sb = window.BGameTsb && window.BGameTsb.getClient ? window.BGameTsb.getClient() : null;
-    if (!sb) { window.alert('Публікація недоступна: немає з’єднання з Supabase.'); return; }
+    if (!sb) { window.alert('Публікація зараз недоступна. Перевірте інтернет.'); return; }
     const ok = window.confirm(`Опублікувати гру «${g.title}» у спільний каталог?`);
     if (!ok) return;
     try {
@@ -1095,7 +1095,7 @@
       window.alert('Гру опубліковано.');
       if (catalogMode === 'public') loadPublicCatalog();
     } catch (err) {
-      window.alert('Не вдалося опублікувати: ' + (err && err.message ? err.message : 'помилка'));
+      window.alert('Не вдалося опублікувати. Спробуйте пізніше.');
     }
   }
 
