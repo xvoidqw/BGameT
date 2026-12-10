@@ -389,7 +389,7 @@
     el.sbOtp.value = '';
     el.sbOtpField.hidden = true;
     el.sbResendBtn.hidden = true;
-    el.sbAuthSubmit.textContent = 'Надіслати код';
+    el.sbAuthSubmit.textContent = 'Надіслати лист';
     setStatus(el.sbOtpStatus, '', false);
   }
 
@@ -480,7 +480,8 @@
       el.sbOtpField.hidden = false;
       el.sbResendBtn.hidden = false;
       el.sbAuthSubmit.textContent = 'Увійти';
-      setStatus(el.sbOtpStatus, `Код надіслано на ${email}. Перевірте пошту.`, false);
+      setStatus(el.sbOtpStatus,
+        `Лист надіслано на ${email}. Відкрийте лист і натисніть «Sign in» — ви повернетеся у додаток і ввійдете автоматично.`, false);
       el.sbOtp.focus({ preventScroll: true });
     } catch (err) {
       setStatus(el.sbOtpStatus, '', false);
@@ -496,7 +497,11 @@
     if (authBusy || !client) return;
     const email = el.sbEmail.value.trim();
     const token = el.sbOtp.value.replace(/\D/g, '');
-    if (token.length !== 6) return setStatus(el.sbAuthError, 'Введіть 6-значний код', true);
+    if (token.length !== 6) {
+      setStatus(el.sbAuthError,
+        'Відкрийте лист і натисніть «Sign in» — ви ввійдете автоматично. Або введіть 6-значний код, якщо він є в листі.', true);
+      return;
+    }
 
     authBusy = true;
     el.sbAuthSubmit.disabled = true;

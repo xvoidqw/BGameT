@@ -309,7 +309,7 @@
       <div class="placeholder-card" id="sbAuthCard" hidden>
         <h2>Акаунт</h2>
         <div class="sb-auth-tabs" role="tablist" aria-label="Спосіб входу">
-          <button type="button" class="seg-btn active" id="sbTabCode">По коду</button>
+          <button type="button" class="seg-btn active" id="sbTabCode">По листу</button>
           <button type="button" class="seg-btn" id="sbTabLogin">З паролем</button>
           <button type="button" class="seg-btn" id="sbTabRegister">Реєстрація</button>
         </div>
@@ -328,15 +328,15 @@
           </div>
 
           <div id="sbOtpField" hidden>
-            <p class="label">Код з листа</p>
+            <p class="label">Код з листа (якщо він є)</p>
             <input class="formula-input sb-otp-input" id="sbOtp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
           </div>
 
           <p class="sb-status" id="sbOtpStatus" hidden></p>
           <p class="sb-error" id="sbAuthError" hidden></p>
 
-          <button type="submit" class="roll-btn sb-submit" id="sbAuthSubmit">Надіслати код</button>
-          <button type="button" class="mini-btn sb-submit" id="sbResendBtn" hidden>Надіслати код ще раз</button>
+          <button type="submit" class="roll-btn sb-submit" id="sbAuthSubmit">Надіслати лист</button>
+          <button type="button" class="mini-btn sb-submit" id="sbResendBtn" hidden>Надіслати лист ще раз</button>
         </form>
       </div>
 
