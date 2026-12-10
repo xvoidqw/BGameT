@@ -19,6 +19,8 @@
   let otpSent = false;
   let authBusy = false;
   let dataBusy = false;
+  let redirectError = '';      // помилка повернення з листа (показуємо на екрані входу)
+  let pendingWelcome = false;  // щойно увійшли за посиланням → підсвітити успіх
 
   let friends = [];            // профілі друзів
   let requestsIn = [];         // вхідні запити в друзі
@@ -35,6 +37,7 @@
       'sbEmail', 'sbPassword', 'sbNameField', 'sbName', 'sbAuthError', 'sbAuthSubmit',
       'sbPasswordField', 'sbOtpField', 'sbOtp', 'sbOtpStatus', 'sbResendBtn',
       'sbProfileCard', 'sbProfileName', 'sbProfileEmail', 'sbNameEdit', 'sbSaveNameBtn',
+      'sbNewPassword', 'sbSavePasswordBtn', 'sbPasswordStatus',
       'sbProfileStatus', 'sbSignOutBtn', 'sbStatTotal', 'sbStatDice', 'sbStatScore',
       'sbStatRolls', 'sbRecentList',
       'sbFriendsHint', 'sbFriendsHintText', 'sbToAccountBtn', 'sbFriendsCard',
@@ -59,12 +62,104 @@
       refreshAll();
     });
 
-    client.auth.getSession()
+    // Спочатку обробляємо повернення з листа (токени/код/помилка), потім — звичайну сесію.
+    handleAuthRedirect()
+      .catch(() => {})
+      .then(() => client.auth.getSession())
       .then(({ data }) => {
         session = (data && data.session) || null;
         refreshAll();
       })
       .catch(() => {});
+  }
+
+  // ---------- повернення з листа ----------
+
+  const AUTH_URL_PARAMS = [
+    'code', 'token_hash', 'type', 'error', 'error_code', 'error_description',
+    'access_token', 'refresh_token', 'expires_in', 'expires_at', 'token_type',
+    'provider_token', 'provider_refresh_token', 'state'
+  ];
+
+  function cleanAuthUrl() {
+    try {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      AUTH_URL_PARAMS.forEach((key) => url.searchParams.delete(key));
+      const search = url.searchParams.toString();
+      window.history.replaceState(null, '', url.pathname + (search ? '?' + search : ''));
+    } catch (err) {
+      // історію змінити не вдалося — не критично
+    }
+  }
+
+  function mapRedirectError(raw) {
+    const m = String(raw || '').toLowerCase();
+    if (!m) return 'Не вдалося завершити вхід за посиланням. Спробуйте ще раз.';
+    if (m.indexOf('expired') !== -1 || m.indexOf('otp_expired') !== -1) {
+      return 'Посилання прострочене або вже використане. Надішліть лист ще раз — або увійдіть за 6-значним кодом.';
+    }
+    if (m.indexOf('access_denied') !== -1) {
+      return 'Вхід скасовано або посилання вже використане. Надішліть новий лист.';
+    }
+    if (m.indexOf('invalid') !== -1 || m.indexOf('not found') !== -1) {
+      return 'Посилання недійсне. Надішліть новий лист.';
+    }
+    return 'Не вдалося увійти за посиланням: ' + raw;
+  }
+
+  async function handleAuthRedirect() {
+    if (!client) return;
+
+    const url = new URL(window.location.href);
+    const hash = new URLSearchParams(url.hash.replace(/^#/, ''));
+    const query = url.searchParams;
+
+    const errorRaw = hash.get('error_description') || query.get('error_description') ||
+      hash.get('error_code') || query.get('error_code') ||
+      hash.get('error') || query.get('error');
+    if (errorRaw) {
+      redirectError = mapRedirectError(errorRaw);
+      cleanAuthUrl();
+      render();
+      return;
+    }
+
+    const accessToken = hash.get('access_token');
+    const refreshToken = hash.get('refresh_token');
+    const code = query.get('code');
+    const tokenHash = query.get('token_hash');
+    const type = query.get('type');
+    if (!accessToken && !code && !tokenHash) return;
+
+    try {
+      // Імпліцитний потік: токени у #fragment. Supabase-js зазвичай підхоплює їх сам,
+      // але після getSession перевіримо і за потреби встановимо сесію явно.
+      if (accessToken && refreshToken) {
+        const { data } = await client.auth.getSession();
+        if (!data || !data.session) {
+          const { error } = await client.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken
+          });
+          if (error) throw error;
+        }
+      } else if (tokenHash && type) {
+        // Найнадійніший варіант для планшета: token_hash у query, без verifier.
+        const { error } = await client.auth.verifyOtp({ token_hash: tokenHash, type });
+        if (error) throw error;
+      } else if (code) {
+        // PKCE-потік (працює лише в тому ж браузері, де надсилали лист).
+        const { error } = await client.auth.exchangeCodeForSession(code);
+        if (error) throw error;
+      }
+      pendingWelcome = true;
+      cleanAuthUrl();
+    } catch (err) {
+      redirectError = mapRedirectError(errMessage(err));
+      cleanAuthUrl();
+    }
+    render();
   }
 
   // ---------- дані ----------
@@ -227,7 +322,15 @@
 
     if (!authed) {
       el.sbFriendsHintText.textContent = 'Увійдіть в акаунт, щоб додавати друзів і запрошувати їх на гру.';
+      if (redirectError) setStatus(el.sbAuthError, redirectError, true);
       return;
+    }
+
+    if (pendingWelcome) {
+      pendingWelcome = false;
+      setStatus(el.sbProfileStatus, 'Вхід успішний ✓', false);
+      const nav = document.getElementById('navAccount');
+      if (nav) setTimeout(() => nav.click(), 0);
     }
 
     renderProfile();
@@ -379,8 +482,13 @@
     el.sbEmail.addEventListener('input', () => {
       // змінили email після надсилання коду → почати спочатку
       if (authMode === 'code' && otpSent) resetOtpUi();
+      if (redirectError) {
+        redirectError = '';
+        setStatus(el.sbAuthError, '', false);
+      }
     });
     el.sbSaveNameBtn.addEventListener('click', saveName);
+    el.sbSavePasswordBtn.addEventListener('click', savePassword);
     el.sbSignOutBtn.addEventListener('click', () => { client.auth.signOut().catch(() => {}); });
   }
 
@@ -398,6 +506,7 @@
     const isCode = mode === 'code';
     const isLogin = mode === 'login';
     const isRegister = mode === 'register';
+    redirectError = '';
     el.sbTabCode.classList.toggle('active', isCode);
     el.sbTabLogin.classList.toggle('active', isLogin);
     el.sbTabRegister.classList.toggle('active', isRegister);
@@ -486,7 +595,7 @@
       el.sbResendBtn.hidden = false;
       el.sbAuthSubmit.textContent = 'Увійти';
       setStatus(el.sbOtpStatus,
-        `Лист надіслано на ${email}. Відкрийте лист і натисніть «Sign in» — ви повернетеся у додаток і ввійдете автоматично.`, false);
+        `Лист надіслано на ${email}. Натисніть у листі «Sign in» — ви повернетеся у додаток. Або введіть 6-значний код, якщо він є в листі.`, false);
       el.sbOtp.focus({ preventScroll: true });
     } catch (err) {
       setStatus(el.sbOtpStatus, '', false);
@@ -546,6 +655,28 @@
       setStatus(el.sbProfileStatus, errMessage(err), true);
     } finally {
       dataBusy = false;
+    }
+  }
+
+  async function savePassword() {
+    if (!session || dataBusy) return;
+    const password = el.sbNewPassword.value;
+    if (password.length < 6) {
+      return setStatus(el.sbPasswordStatus, 'Пароль має бути щонайменше 6 символів', true);
+    }
+    dataBusy = true;
+    el.sbSavePasswordBtn.disabled = true;
+    setStatus(el.sbPasswordStatus, 'Зберігаю…', false);
+    try {
+      const { error } = await client.auth.updateUser({ password });
+      if (error) throw new Error(mapAuthError(error.message));
+      el.sbNewPassword.value = '';
+      setStatus(el.sbPasswordStatus, 'Пароль збережено ✓ Тепер можна входити через «З паролем».', false);
+    } catch (err) {
+      setStatus(el.sbPasswordStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+      el.sbSavePasswordBtn.disabled = false;
     }
   }
 
