@@ -754,5 +754,8 @@
     });
   }
 
-  window.BGameTsb = { init, gameEnded };
+  function getClient() { return client; }
+  function isReady() { return !!client; }
+
+  window.BGameTsb = { init, gameEnded, getClient, isReady };
 })();

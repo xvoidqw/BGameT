@@ -2,11 +2,13 @@
   'use strict';
 
   const STORAGE_KEY = 'bgamet.dice.v1';
+  const CATALOG_KEY = 'bgamet.catalog.v1';
   const MAX_DICE = 9;
   const MIN_DICE = 1;
   const MIN_SIDES = 2;
   const MAX_SIDES = 64;
   const HISTORY_LIMIT = 20;
+  const CATALOG_LIMIT = 200;
 
   const defaultState = {
     view: 'dice',
@@ -52,6 +54,12 @@
   let opsCounterId = null;
   let opsMode = 'add';
   let timerInterval = null;
+
+  // Catalog
+  let catalog = loadCatalog();
+  let publicCatalog = [];
+  let catalogMode = 'local'; // 'local' | 'public'
+  let editingGameId = null;
 
   // Elements
   const diceCountValue = document.getElementById('diceCountValue');
@@ -124,6 +132,50 @@
   const toolScoreCheck = document.getElementById('toolScoreCheck');
   const layoutSetupBlock = document.getElementById('layoutSetupBlock');
 
+  // Catalog / editor
+  const catalogList = document.getElementById('catalogList');
+  const catalogEmpty = document.getElementById('catalogEmpty');
+  const catalogSubtitle = document.getElementById('catalogSubtitle');
+  const catalogTabLocal = document.getElementById('catalogTabLocal');
+  const catalogTabPublic = document.getElementById('catalogTabPublic');
+  const importGameBtn = document.getElementById('importGameBtn');
+  const gameEditorScreen = document.getElementById('gameEditorScreen');
+  const closeGameEditorBtn = document.getElementById('closeGameEditorBtn');
+  const gameEditorTitle = document.getElementById('gameEditorTitle');
+  const gameTitleInput = document.getElementById('gameTitleInput');
+  const gameDescInput = document.getElementById('gameDescInput');
+  const gameMinPlayers = document.getElementById('gameMinPlayers');
+  const gameMaxPlayers = document.getElementById('gameMaxPlayers');
+  const editorToolDice = document.getElementById('editorToolDice');
+  const editorToolScore = document.getElementById('editorToolScore');
+  const editorDiceBlock = document.getElementById('editorDiceBlock');
+  const editorScoreBlock = document.getElementById('editorScoreBlock');
+  const editorLayoutBlock = document.getElementById('editorLayoutBlock');
+  const editorDiceCount = document.getElementById('editorDiceCount');
+  const editorDiceSides = document.getElementById('editorDiceSides');
+  const editorDiceZero = document.getElementById('editorDiceZero');
+  const editorScoreCounters = document.getElementById('editorScoreCounters');
+  const editorTimerEnabled = document.getElementById('editorTimerEnabled');
+  const editorTimerRow = document.getElementById('editorTimerRow');
+  const editorTimerSeconds = document.getElementById('editorTimerSeconds');
+  const editorTimerPenalty = document.getElementById('editorTimerPenalty');
+  const saveGameBtn = document.getElementById('saveGameBtn');
+  const gameEditorError = document.getElementById('gameEditorError');
+
+  const shareGameScreen = document.getElementById('shareGameScreen');
+  const closeShareGameBtn = document.getElementById('closeShareGameBtn');
+  const shareGameName = document.getElementById('shareGameName');
+  const shareQrCanvas = document.getElementById('shareQrCanvas');
+  const shareCodeText = document.getElementById('shareCodeText');
+  const copyShareCodeBtn = document.getElementById('copyShareCodeBtn');
+  const shareStatus = document.getElementById('shareStatus');
+
+  const importGameScreen = document.getElementById('importGameScreen');
+  const closeImportGameBtn = document.getElementById('closeImportGameBtn');
+  const importCodeInput = document.getElementById('importCodeInput');
+  const importGameError = document.getElementById('importGameError');
+  const confirmImportBtn = document.getElementById('confirmImportBtn');
+
   const timerPlayerName = document.getElementById('timerPlayerName');
   const timerDisplay = document.getElementById('timerDisplay');
   const timerBarFill = document.getElementById('timerBarFill');
@@ -159,6 +211,7 @@
     renderPlayers();
     renderTimer();
     applyGameConfig();
+    renderCatalog();
     setScreen('catalog');
     startTimerLoop();
     if (window.BGameTsb && typeof window.BGameTsb.init === 'function') {
@@ -243,12 +296,25 @@
     if (closeGameBtn) closeGameBtn.addEventListener('click', closeActiveGame);
     if (closeNewGameBtn) closeNewGameBtn.addEventListener('click', () => { if (newGameScreen) newGameScreen.hidden = true; });
     if (startGameBtn) startGameBtn.addEventListener('click', startNewGame);
-    if (createGameBtn) createGameBtn.addEventListener('click', () => {
-      // поки що використовує той самий майстер
-      openNewGameSetup();
-    });
+    if (createGameBtn) createGameBtn.addEventListener('click', () => openGameEditor());
     if (toolDiceCheck) toolDiceCheck.addEventListener('change', syncSetupUi);
     if (toolScoreCheck) toolScoreCheck.addEventListener('change', syncSetupUi);
+
+    // Catalog
+    if (catalogTabLocal) catalogTabLocal.addEventListener('click', () => setCatalogMode('local'));
+    if (catalogTabPublic) catalogTabPublic.addEventListener('click', () => setCatalogMode('public'));
+    if (importGameBtn) importGameBtn.addEventListener('click', openImportGame);
+    if (closeGameEditorBtn) closeGameEditorBtn.addEventListener('click', () => closeOverlay(gameEditorScreen));
+    if (saveGameBtn) saveGameBtn.addEventListener('click', saveGameFromEditor);
+    if (editorToolDice) editorToolDice.addEventListener('change', syncEditorUi);
+    if (editorToolScore) editorToolScore.addEventListener('change', syncEditorUi);
+    if (editorTimerEnabled) editorTimerEnabled.addEventListener('change', syncEditorUi);
+    if (editorDiceSides) editorDiceSides.addEventListener('input', syncEditorUi);
+    if (closeShareGameBtn) closeShareGameBtn.addEventListener('click', () => closeOverlay(shareGameScreen));
+    if (copyShareCodeBtn) copyShareCodeBtn.addEventListener('click', copyShareCode);
+    if (closeImportGameBtn) closeImportGameBtn.addEventListener('click', () => closeOverlay(importGameScreen));
+    if (confirmImportBtn) confirmImportBtn.addEventListener('click', confirmImportGame);
+    if (catalogList) catalogList.addEventListener('click', onCatalogClick);
 
     timerToggleBtn.addEventListener('click', toggleTimer);
     timerResetBtn.addEventListener('click', resetTimer);
@@ -271,7 +337,7 @@
     opSet.addEventListener('click', () => setOpsMode('set'));
     applyOpBtn.addEventListener('click', applyPlayerOp);
 
-    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen].forEach((overlay) => {
+    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen, gameEditorScreen, shareGameScreen, importGameScreen].forEach((overlay) => {
       if (!overlay) return;
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) closeOverlay(overlay);
@@ -285,6 +351,9 @@
         closeOverlay(formulaScreen);
         closeOverlay(timerSettingsScreen);
         closeOverlay(playerOpsScreen);
+        closeOverlay(gameEditorScreen);
+        closeOverlay(shareGameScreen);
+        closeOverlay(importGameScreen);
         if (newGameScreen) newGameScreen.hidden = true;
       }
     });
@@ -449,11 +518,570 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-current', active ? 'page' : 'false');
     });
+    if (target === 'catalog') renderCatalog();
+  }
+
+  /* =========================
+     CATALOG
+  ========================= */
+  function uid(prefix) {
+    return (prefix || 'g_') + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  }
+
+  function clampInt(v, min, max, fallback) {
+    const n = Math.round(Number(v));
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+
+  function normalizeGame(input, fallbackSource) {
+    const src = input && typeof input === 'object' ? input : {};
+    const title = String(src.title || '').trim().slice(0, 60) || 'Без назви';
+    const desc = String(src.desc || '').trim().slice(0, 600);
+    const minP = clampInt(src.players && src.players.min, 1, 20, 2);
+    const maxP = clampInt(src.players && src.players.max, minP, 20, Math.max(minP, 4));
+    const diceSrc = (src.tools && src.tools.dice) || {};
+    const scoreSrc = (src.tools && src.tools.score) || {};
+    const timerSrc = scoreSrc.timer || {};
+    const diceEnabled = src.tools && src.tools.dice ? !!diceSrc.enabled : (src.gameConfig ? !!src.gameConfig.dice : true);
+    const scoreEnabled = src.tools && src.tools.score ? !!scoreSrc.enabled : (src.gameConfig ? !!src.gameConfig.score : true);
+    const dice = {
+      enabled: diceEnabled,
+      count: clampInt(diceSrc.count, MIN_DICE, MAX_DICE, 2),
+      sides: clampInt(diceSrc.sides, MIN_SIDES, MAX_SIDES, 6),
+      allowZero: !!diceSrc.allowZero,
+      mode: diceSrc.mode === 'numbers' ? 'numbers' : 'dots'
+    };
+    if (dice.sides > 9) dice.mode = 'numbers';
+    const score = {
+      enabled: scoreEnabled,
+      counters: clampInt(scoreSrc.counters, 1, 12, 1),
+      timer: {
+        enabled: !!timerSrc.enabled,
+        seconds: clampInt(timerSrc.seconds, 5, 9999, 30),
+        penalty: clampInt(timerSrc.penalty, 0, 999, 0)
+      }
+    };
+    const layout = src.layout === 'switch' ? 'switch' : 'split';
+    if (!dice.enabled && !score.enabled) dice.enabled = true;
+    return {
+      id: typeof src.id === 'string' && src.id ? src.id.slice(0, 80) : uid('g_'),
+      title,
+      desc,
+      players: { min: minP, max: maxP },
+      tools: { dice, score },
+      layout,
+      source: src.source === 'public' ? 'public' : (fallbackSource || 'local'),
+      createdAt: typeof src.createdAt === 'string' ? src.createdAt : new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  function loadCatalog() {
+    try {
+      const raw = localStorage.getItem(CATALOG_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.slice(0, CATALOG_LIMIT).map((g) => normalizeGame(g, 'local'));
+    } catch (err) {
+      return [];
+    }
+  }
+
+  function saveCatalog() {
+    try { localStorage.setItem(CATALOG_KEY, JSON.stringify(catalog.slice(0, CATALOG_LIMIT))); } catch (err) {}
+  }
+
+  function setCatalogMode(mode) {
+    catalogMode = mode === 'public' ? 'public' : 'local';
+    if (catalogTabLocal) {
+      catalogTabLocal.classList.toggle('active', catalogMode === 'local');
+      catalogTabLocal.setAttribute('aria-selected', String(catalogMode === 'local'));
+    }
+    if (catalogTabPublic) {
+      catalogTabPublic.classList.toggle('active', catalogMode === 'public');
+      catalogTabPublic.setAttribute('aria-selected', String(catalogMode === 'public'));
+    }
+    renderCatalog();
+    if (catalogMode === 'public') loadPublicCatalog();
+  }
+
+  function gameSummaryText(game) {
+    const parts = [];
+    parts.push(`${game.players.min}–${game.players.max} гравців`);
+    if (game.tools.dice.enabled) parts.push(`🎲 d${game.tools.dice.sides} ×${game.tools.dice.count}`);
+    if (game.tools.score.enabled) {
+      parts.push(`📊 ${game.tools.score.counters} ліч.`);
+      if (game.tools.score.timer.enabled) parts.push(`⏱ ${game.tools.score.timer.seconds}с`);
+    }
+    return parts.join(' · ');
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderCatalog() {
+    if (!catalogList) return;
+    const list = catalogMode === 'public' ? publicCatalog : catalog;
+    if (catalogSubtitle) {
+      catalogSubtitle.textContent = catalogMode === 'public'
+        ? 'Спільні ігри з Supabase. Можна грати навіть без акаунта.'
+        : 'Локальні ігри зберігаються на цьому пристрої.';
+    }
+    catalogList.innerHTML = '';
+    if (!list.length) {
+      if (catalogEmpty) {
+        catalogEmpty.hidden = false;
+        catalogEmpty.textContent = catalogMode === 'public'
+          ? 'Поки немає спільних ігор або немає з’єднання.'
+          : 'Ще немає збережених ігор. Натисни «Створити гру».';
+      }
+      return;
+    }
+    if (catalogEmpty) catalogEmpty.hidden = true;
+
+    list.forEach((game) => {
+      const card = document.createElement('article');
+      card.className = 'catalog-card';
+      card.dataset.gameId = game.id;
+      card.dataset.source = catalogMode;
+
+      const top = document.createElement('div');
+      top.className = 'catalog-card-top';
+      const title = document.createElement('h3');
+      title.className = 'catalog-card-title';
+      title.textContent = game.title;
+      const badge = document.createElement('span');
+      badge.className = 'catalog-badge ' + (catalogMode === 'public' ? '' : 'muted');
+      badge.textContent = catalogMode === 'public' ? 'Спільна' : 'Локальна';
+      top.appendChild(title);
+      top.appendChild(badge);
+
+      const meta = document.createElement('div');
+      meta.className = 'catalog-card-meta';
+      meta.textContent = gameSummaryText(game);
+
+      card.appendChild(top);
+      card.appendChild(meta);
+
+      if (game.desc) {
+        const desc = document.createElement('p');
+        desc.className = 'catalog-card-desc';
+        desc.textContent = game.desc;
+        card.appendChild(desc);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'catalog-card-actions';
+      actions.innerHTML = catalogMode === 'public'
+        ? '<button type="button" class="mini-btn primary" data-action="play">Грати</button>' +
+          '<button type="button" class="mini-btn" data-action="copy-local">Зберегти собі</button>' +
+          '<button type="button" class="mini-btn" data-action="share">Код / QR</button>'
+        : '<button type="button" class="mini-btn primary" data-action="play">Грати</button>' +
+          '<button type="button" class="mini-btn" data-action="edit">Редагувати</button>' +
+          '<button type="button" class="mini-btn" data-action="share">Код / QR</button>' +
+          '<button type="button" class="mini-btn" data-action="publish">Опублікувати</button>' +
+          '<button type="button" class="mini-btn danger" data-action="delete">Видалити</button>';
+      card.appendChild(actions);
+      catalogList.appendChild(card);
+    });
+  }
+
+  function onCatalogClick(e) {
+    const btn = e.target.closest('[data-action]');
+    const card = e.target.closest('[data-game-id]');
+    if (!btn || !card) return;
+    const id = card.dataset.gameId;
+    const source = card.dataset.source;
+    const action = btn.dataset.action;
+    const game = (source === 'public' ? publicCatalog : catalog).find((g) => g.id === id);
+    if (!game) return;
+
+    if (action === 'play') playTemplate(game);
+    else if (action === 'edit') openGameEditor(game);
+    else if (action === 'delete') deleteGame(id);
+    else if (action === 'share') openShareGame(game);
+    else if (action === 'copy-local') copyPublicToLocal(game);
+    else if (action === 'publish') publishGame(game);
   }
 
   function getSelectedLayoutFromSetup() {
     const checked = document.querySelector('input[name="toolLayout"]:checked');
     return checked ? checked.value : 'split';
+  }
+
+  function openGameEditor(game) {
+    editingGameId = game && game.id ? game.id : null;
+    if (gameEditorTitle) gameEditorTitle.textContent = editingGameId ? 'Редагувати гру' : 'Створити гру';
+    if (gameEditorError) { gameEditorError.hidden = true; gameEditorError.textContent = ''; }
+    const g = game ? normalizeGame(game, 'local') : normalizeGame({
+      title: '', desc: '', players: { min: 2, max: 4 },
+      tools: { dice: { enabled: true, count: 2, sides: 6, allowZero: false, mode: 'dots' }, score: { enabled: true, counters: 1, timer: { enabled: false, seconds: 30, penalty: 0 } } },
+      layout: 'split'
+    }, 'local');
+    if (gameTitleInput) gameTitleInput.value = g.title === 'Без назви' && !editingGameId ? '' : g.title;
+    if (gameDescInput) gameDescInput.value = g.desc;
+    if (gameMinPlayers) gameMinPlayers.value = String(g.players.min);
+    if (gameMaxPlayers) gameMaxPlayers.value = String(g.players.max);
+    if (editorToolDice) editorToolDice.checked = !!g.tools.dice.enabled;
+    if (editorToolScore) editorToolScore.checked = !!g.tools.score.enabled;
+    if (editorDiceCount) editorDiceCount.value = String(g.tools.dice.count);
+    if (editorDiceSides) editorDiceSides.value = String(g.tools.dice.sides);
+    if (editorDiceZero) editorDiceZero.checked = !!g.tools.dice.allowZero;
+    const modeRadio = document.querySelector(`input[name="editorDiceMode"][value="${g.tools.dice.mode}"]`);
+    if (modeRadio) modeRadio.checked = true;
+    if (editorScoreCounters) editorScoreCounters.value = String(g.tools.score.counters);
+    if (editorTimerEnabled) editorTimerEnabled.checked = !!g.tools.score.timer.enabled;
+    if (editorTimerSeconds) editorTimerSeconds.value = String(g.tools.score.timer.seconds);
+    if (editorTimerPenalty) editorTimerPenalty.value = String(g.tools.score.timer.penalty);
+    const layoutRadio = document.querySelector(`input[name="editorLayout"][value="${g.layout}"]`);
+    if (layoutRadio) layoutRadio.checked = true;
+    syncEditorUi();
+    openOverlay(gameEditorScreen);
+  }
+
+  function syncEditorUi() {
+    const diceOn = !!(editorToolDice && editorToolDice.checked);
+    const scoreOn = !!(editorToolScore && editorToolScore.checked);
+    if (editorDiceBlock) editorDiceBlock.hidden = !diceOn;
+    if (editorScoreBlock) editorScoreBlock.hidden = !scoreOn;
+    if (editorLayoutBlock) editorLayoutBlock.hidden = !(diceOn && scoreOn);
+    if (editorTimerRow) editorTimerRow.hidden = !(editorTimerEnabled && editorTimerEnabled.checked);
+    // if sides > 9 force numbers
+    const sides = clampInt(editorDiceSides && editorDiceSides.value, MIN_SIDES, MAX_SIDES, 6);
+    const dots = document.querySelector('input[name="editorDiceMode"][value="dots"]');
+    const nums = document.querySelector('input[name="editorDiceMode"][value="numbers"]');
+    if (dots && nums) {
+      dots.disabled = sides > 9;
+      if (sides > 9) nums.checked = true;
+    }
+  }
+
+  function readEditorGame() {
+    const title = (gameTitleInput ? gameTitleInput.value : '').trim().slice(0, 60);
+    const desc = (gameDescInput ? gameDescInput.value : '').trim().slice(0, 600);
+    const minP = clampInt(gameMinPlayers && gameMinPlayers.value, 1, 20, 2);
+    const maxP = clampInt(gameMaxPlayers && gameMaxPlayers.value, minP, 20, Math.max(minP, 4));
+    const diceEnabled = !!(editorToolDice && editorToolDice.checked);
+    const scoreEnabled = !!(editorToolScore && editorToolScore.checked);
+    const mode = (document.querySelector('input[name="editorDiceMode"]:checked') || {}).value || 'dots';
+    const layout = (document.querySelector('input[name="editorLayout"]:checked') || {}).value || 'split';
+    return normalizeGame({
+      id: editingGameId || undefined,
+      title,
+      desc,
+      players: { min: minP, max: maxP },
+      tools: {
+        dice: {
+          enabled: diceEnabled,
+          count: clampInt(editorDiceCount && editorDiceCount.value, MIN_DICE, MAX_DICE, 2),
+          sides: clampInt(editorDiceSides && editorDiceSides.value, MIN_SIDES, MAX_SIDES, 6),
+          allowZero: !!(editorDiceZero && editorDiceZero.checked),
+          mode
+        },
+        score: {
+          enabled: scoreEnabled,
+          counters: clampInt(editorScoreCounters && editorScoreCounters.value, 1, 12, 1),
+          timer: {
+            enabled: !!(editorTimerEnabled && editorTimerEnabled.checked),
+            seconds: clampInt(editorTimerSeconds && editorTimerSeconds.value, 5, 9999, 30),
+            penalty: clampInt(editorTimerPenalty && editorTimerPenalty.value, 0, 999, 0)
+          }
+        }
+      },
+      layout
+    }, 'local');
+  }
+
+  function saveGameFromEditor() {
+    if (gameEditorError) { gameEditorError.hidden = true; gameEditorError.textContent = ''; }
+    const title = (gameTitleInput ? gameTitleInput.value : '').trim();
+    if (!title) {
+      if (gameEditorError) { gameEditorError.hidden = false; gameEditorError.textContent = 'Введи назву гри.'; }
+      return;
+    }
+    const diceEnabled = !!(editorToolDice && editorToolDice.checked);
+    const scoreEnabled = !!(editorToolScore && editorToolScore.checked);
+    if (!diceEnabled && !scoreEnabled) {
+      if (gameEditorError) { gameEditorError.hidden = false; gameEditorError.textContent = 'Обери хоча б один інструмент.'; }
+      return;
+    }
+    const game = readEditorGame();
+    game.title = title.slice(0, 60);
+    const existingIdx = catalog.findIndex((g) => g.id === game.id);
+    if (existingIdx >= 0) {
+      game.createdAt = catalog[existingIdx].createdAt || game.createdAt;
+      catalog[existingIdx] = game;
+    } else {
+      game.id = uid('g_');
+      game.createdAt = new Date().toISOString();
+      catalog.unshift(game);
+    }
+    saveCatalog();
+    renderCatalog();
+    closeOverlay(gameEditorScreen);
+  }
+
+  function deleteGame(id) {
+    const game = catalog.find((g) => g.id === id);
+    if (!game) return;
+    const ok = window.confirm(`Видалити гру «${game.title}» з каталогу?`);
+    if (!ok) return;
+    catalog = catalog.filter((g) => g.id !== id);
+    saveCatalog();
+    renderCatalog();
+  }
+
+  function copyPublicToLocal(game) {
+    const copy = normalizeGame(game, 'local');
+    copy.id = uid('g_');
+    copy.createdAt = new Date().toISOString();
+    copy.source = 'local';
+    catalog.unshift(copy);
+    saveCatalog();
+    setCatalogMode('local');
+  }
+
+  function playTemplate(game) {
+    const g = normalizeGame(game, game.source || 'local');
+    const diceOn = !!g.tools.dice.enabled;
+    const scoreOn = !!g.tools.score.enabled;
+    state.gameConfig = {
+      dice: diceOn,
+      score: scoreOn,
+      layout: (diceOn && scoreOn) ? g.layout : 'switch'
+    };
+
+    // apply dice preset
+    if (diceOn) {
+      state.count = clampInt(g.tools.dice.count, MIN_DICE, MAX_DICE, 2);
+      state.sides = clampInt(g.tools.dice.sides, MIN_SIDES, MAX_SIDES, 6);
+      state.allowZero = !!g.tools.dice.allowZero;
+      state.displayMode = g.tools.dice.mode === 'numbers' || state.sides > 9 ? 'numbers' : 'dots';
+      ensureDiceCount();
+      const minVal = state.allowZero ? 0 : 1;
+      state.dice.forEach((d) => {
+        d.value = clampInt(d.value, minVal, state.sides, minVal);
+        d.selected = false;
+      });
+    }
+
+    // apply score/timer preset
+    if (scoreOn) {
+      const counterCount = clampInt(g.tools.score.counters, 1, 12, 1);
+      const playerCount = Math.max(1, state.players.length);
+      // ensure players exist (keep existing names/values? reset values for a fresh game start)
+      state.players.forEach((p, i) => {
+        ensurePlayerShape(p, i);
+        while (p.counters.length < counterCount) {
+          const nextIndex = p.counters.length;
+          const nextLabel = nextIndex < 26 ? String.fromCharCode(65 + nextIndex) : `C${nextIndex + 1}`;
+          p.counters.push({ id: makeId('c'), label: nextLabel, value: 0 });
+        }
+        if (p.counters.length > counterCount) p.counters.length = counterCount;
+        p.counters.forEach((c) => { c.value = 0; });
+        p.score = 0;
+      });
+      state.timerDuration = clampInt(g.tools.score.timer.seconds, 5, 9999, 30);
+      state.timerLeft = state.timerDuration;
+      state.timerPenalty = clampInt(g.tools.score.timer.penalty, 0, 999, 0);
+      state.timerRunning = false;
+      state.activePlayerIndex = 0;
+    }
+
+    state.gameActive = true;
+    state.view = diceOn ? 'dice' : 'scores';
+    saveState();
+    if (newGameScreen) newGameScreen.hidden = true;
+    applyGameConfig();
+    renderSettings();
+    renderDice();
+    renderPlayers();
+    renderTimer();
+    setScreen('game');
+  }
+
+  /* ---- Share / import (local code, "шифрування" на пристрої) ---- */
+  function xorBytes(str, key) {
+    let out = '';
+    for (let i = 0; i < str.length; i++) out += String.fromCharCode(str.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+    return out;
+  }
+
+  function encodeGameCode(game) {
+    const payload = JSON.stringify({
+      v: 1,
+      title: game.title,
+      desc: game.desc,
+      players: game.players,
+      tools: game.tools,
+      layout: game.layout
+    });
+    const xored = xorBytes(unescape(encodeURIComponent(payload)), 'BGT1');
+    return 'BGT1.' + btoa(xored).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  }
+
+  function decodeGameCode(code) {
+    try {
+      const raw = String(code || '').trim();
+      if (!raw) return { error: 'Встав код гри.' };
+      const m = raw.match(/^BGT1\.(.+)$/);
+      if (!m) return { error: 'Невірний код гри.' };
+      const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '==='.slice((b64.length + 3) % 4);
+      const xored = atob(padded);
+      const json = decodeURIComponent(escape(xorBytes(xored, 'BGT1')));
+      const obj = JSON.parse(json);
+      return { game: normalizeGame(obj, 'local') };
+    } catch (err) {
+      return { error: 'Не вдалося прочитати код. Перевір, чи він повний.' };
+    }
+  }
+
+  function drawShareQr(text) {
+    if (!shareQrCanvas) return;
+    const ctx = shareQrCanvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, shareQrCanvas.width, shareQrCanvas.height);
+    try {
+      if (typeof qrcode !== 'function') throw new Error('no-lib');
+      const qr = qrcode(0, 'M');
+      qr.addData(text);
+      qr.make();
+      const count = qr.getModuleCount();
+      const size = shareQrCanvas.width;
+      const cell = Math.floor(size / (count + 2));
+      const margin = Math.floor((size - cell * count) / 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#111111';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect(margin + c * cell, margin + r * cell, cell, cell);
+        }
+      }
+    } catch (err) {
+      // fallback: just clear; code is still copyable
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, shareQrCanvas.width, shareQrCanvas.height);
+      ctx.fillStyle = '#667377';
+      ctx.font = '14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('QR недоступний', shareQrCanvas.width / 2, shareQrCanvas.height / 2);
+    }
+  }
+
+  function openShareGame(game) {
+    const g = normalizeGame(game, game.source || 'local');
+    const code = encodeGameCode(g);
+    if (shareGameName) shareGameName.textContent = g.title;
+    if (shareCodeText) shareCodeText.value = code;
+    if (shareStatus) { shareStatus.hidden = true; shareStatus.textContent = ''; shareStatus.className = 'sb-status'; }
+    drawShareQr(code);
+    openOverlay(shareGameScreen);
+  }
+
+  async function copyShareCode() {
+    const code = shareCodeText ? shareCodeText.value : '';
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      if (shareStatus) { shareStatus.hidden = false; shareStatus.className = 'sb-status ok'; shareStatus.textContent = 'Код скопійовано.'; }
+    } catch (err) {
+      if (shareCodeText) { shareCodeText.focus(); shareCodeText.select(); }
+      if (shareStatus) { shareStatus.hidden = false; shareStatus.className = 'sb-status'; shareStatus.textContent = 'Не вдалося скопіювати автоматично — виділи код вручну.'; }
+    }
+  }
+
+  function openImportGame() {
+    if (importCodeInput) importCodeInput.value = '';
+    if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
+    openOverlay(importGameScreen);
+  }
+
+  function confirmImportGame() {
+    if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
+    const raw = importCodeInput ? importCodeInput.value : '';
+    const res = decodeGameCode(raw);
+    if (res.error) {
+      if (importGameError) { importGameError.hidden = false; importGameError.textContent = res.error; }
+      return;
+    }
+    const g = res.game;
+    g.id = uid('g_');
+    g.createdAt = new Date().toISOString();
+    g.source = 'local';
+    catalog.unshift(g);
+    saveCatalog();
+    closeOverlay(importGameScreen);
+    setCatalogMode('local');
+    renderCatalog();
+  }
+
+  async function loadPublicCatalog() {
+    if (catalogMode !== 'public') return;
+    if (!catalogList) return;
+    if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Завантаження…'; }
+    catalogList.innerHTML = '';
+    try {
+      const sb = window.BGameTsb && window.BGameTsb.getClient ? window.BGameTsb.getClient() : null;
+      if (!sb) {
+        publicCatalog = [];
+        if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Спільний каталог недоступний (немає з’єднання з Supabase).'; }
+        return;
+      }
+      const { data, error } = await sb
+        .from('public_games')
+        .select('id,title,description,min_players,max_players,payload,created_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
+      if (error) throw error;
+      publicCatalog = (data || []).map((row) => normalizeGame({
+        id: row.id,
+        title: row.title,
+        desc: row.description,
+        players: { min: row.min_players, max: row.max_players },
+        tools: row.payload && row.payload.tools,
+        layout: row.payload && row.payload.layout,
+        source: 'public',
+        createdAt: row.created_at
+      }, 'public'));
+      renderCatalog();
+    } catch (err) {
+      publicCatalog = [];
+      if (catalogEmpty) { catalogEmpty.hidden = false; catalogEmpty.textContent = 'Не вдалося завантажити спільні ігри. ' + (err && err.message ? err.message : ''); }
+    }
+  }
+
+  async function publishGame(game) {
+    const g = normalizeGame(game, 'local');
+    const sb = window.BGameTsb && window.BGameTsb.getClient ? window.BGameTsb.getClient() : null;
+    if (!sb) { window.alert('Публікація недоступна: немає з’єднання з Supabase.'); return; }
+    const ok = window.confirm(`Опублікувати гру «${g.title}» у спільний каталог?`);
+    if (!ok) return;
+    try {
+      const payload = { tools: g.tools, layout: g.layout, v: 1 };
+      const row = {
+        title: g.title,
+        description: g.desc,
+        min_players: g.players.min,
+        max_players: g.players.max,
+        payload
+      };
+      const { error } = await sb.from('public_games').insert(row);
+      if (error) throw error;
+      window.alert('Гру опубліковано.');
+      if (catalogMode === 'public') loadPublicCatalog();
+    } catch (err) {
+      window.alert('Не вдалося опублікувати: ' + (err && err.message ? err.message : 'помилка'));
+    }
   }
 
   function syncSetupUi() {

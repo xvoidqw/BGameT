@@ -255,10 +255,23 @@
     </section>
 
     <section class="screen" id="screenCatalog">
-      <div class="placeholder-card">
-        <h2>Каталог</h2>
-        <p class="hint">Тут буде каталог ігор.</p>
+      <div class="catalog-head">
+        <div>
+          <h2 class="catalog-title">Каталог ігор</h2>
+          <p class="hint" id="catalogSubtitle">Локальні ігри зберігаються на цьому пристрої.</p>
+        </div>
+        <div class="catalog-head-actions">
+          <button type="button" class="mini-btn" id="importGameBtn">Імпорт</button>
+        </div>
       </div>
+
+      <div class="catalog-tabs" role="tablist" aria-label="Каталог">
+        <button type="button" class="seg-btn active" id="catalogTabLocal" role="tab" aria-selected="true">Мої ігри</button>
+        <button type="button" class="seg-btn" id="catalogTabPublic" role="tab" aria-selected="false">Спільні</button>
+      </div>
+
+      <div class="catalog-list" id="catalogList"></div>
+      <p class="hint catalog-empty" id="catalogEmpty" hidden></p>
 
       <div class="catalog-actions">
         <button type="button" class="catalog-btn secondary" id="createGameBtn">Створити гру</button>
@@ -373,6 +386,7 @@
         <h2 id="newGameTitle">Нова гра</h2>
         <button type="button" class="close-btn" id="closeNewGameBtn" aria-label="Закрити">✕</button>
       </div>
+      <p class="hint" id="newGameHint">Швидкий старт без збереження в каталог.</p>
       <div class="setup-block">
         <p class="label">Інструменти</p>
         <div class="choice-grid">
@@ -410,6 +424,121 @@
         <span class="nav-label">Акаунт</span>
       </button>
     </nav>
+  </div>
+
+  <div class="overlay" id="gameEditorScreen" role="dialog" aria-modal="true" aria-labelledby="gameEditorTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="gameEditorTitle">Створити гру</h2>
+        <button type="button" class="close-btn" id="closeGameEditorBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body game-editor-body">
+        <p class="hint">Шаблон гри зберігається в каталозі. Партія запускається окремо кнопкою «Грати».</p>
+
+        <div class="setup-block">
+          <p class="label" for="gameTitleInput">Назва гри</p>
+          <input class="formula-input" id="gameTitleInput" type="text" maxlength="60" placeholder="Наприклад: Макао">
+        </div>
+
+        <div class="setup-block">
+          <p class="label" for="gameDescInput">Опис / правила (коротко)</p>
+          <textarea class="formula-input game-desc-input" id="gameDescInput" rows="4" maxlength="600" placeholder="Кілька слів про гру або правила"></textarea>
+        </div>
+
+        <div class="setup-block">
+          <p class="label">Кількість гравців</p>
+          <div class="editor-row">
+            <label class="editor-field"><span>Мін.</span><input class="formula-input" id="gameMinPlayers" type="number" min="1" max="20" value="2"></label>
+            <label class="editor-field"><span>Макс.</span><input class="formula-input" id="gameMaxPlayers" type="number" min="1" max="20" value="4"></label>
+          </div>
+        </div>
+
+        <div class="setup-block">
+          <p class="label">Інструменти</p>
+          <div class="choice-grid">
+            <label class="choice-card"><input type="checkbox" id="editorToolDice" checked> <span>Кубики</span></label>
+            <label class="choice-card"><input type="checkbox" id="editorToolScore" checked> <span>Рахунок / таймер</span></label>
+          </div>
+        </div>
+
+        <div class="setup-block" id="editorDiceBlock">
+          <p class="label">Налаштування кубиків</p>
+          <div class="editor-row">
+            <label class="editor-field"><span>Кількість</span><input class="formula-input" id="editorDiceCount" type="number" min="1" max="9" value="2"></label>
+            <label class="editor-field"><span>Грані (d)</span><input class="formula-input" id="editorDiceSides" type="number" min="2" max="64" value="6"></label>
+          </div>
+          <div class="choice-grid" style="margin-top:10px;">
+            <label class="choice-card"><input type="checkbox" id="editorDiceZero"> <span>Дозволити 0</span></label>
+          </div>
+          <p class="label" style="margin-top:10px;">Вигляд</p>
+          <div class="choice-grid">
+            <label class="choice-card"><input type="radio" name="editorDiceMode" value="dots" checked> <span>Крапки</span></label>
+            <label class="choice-card"><input type="radio" name="editorDiceMode" value="numbers"> <span>Числа</span></label>
+          </div>
+        </div>
+
+        <div class="setup-block" id="editorScoreBlock">
+          <p class="label">Налаштування рахунку</p>
+          <div class="editor-row">
+            <label class="editor-field"><span>Кількість лічильників</span><input class="formula-input" id="editorScoreCounters" type="number" min="1" max="12" value="1"></label>
+          </div>
+          <div class="choice-grid" style="margin-top:10px;">
+            <label class="choice-card"><input type="checkbox" id="editorTimerEnabled"> <span>Таймер ходу</span></label>
+          </div>
+          <div class="editor-row" id="editorTimerRow" style="margin-top:10px;">
+            <label class="editor-field"><span>Секунд на хід</span><input class="formula-input" id="editorTimerSeconds" type="number" min="5" max="9999" value="30"></label>
+            <label class="editor-field"><span>Штраф (−)</span><input class="formula-input" id="editorTimerPenalty" type="number" min="0" max="999" value="0"></label>
+          </div>
+        </div>
+
+        <div class="setup-block" id="editorLayoutBlock">
+          <p class="label">Як показувати інструменти</p>
+          <div class="choice-grid">
+            <label class="choice-card"><input type="radio" name="editorLayout" value="split" checked> <span>Одночасно</span></label>
+            <label class="choice-card"><input type="radio" name="editorLayout" value="switch"> <span>Перемикач</span></label>
+          </div>
+        </div>
+
+        <p class="sb-error" id="gameEditorError" hidden></p>
+        <button type="button" class="roll-btn" id="saveGameBtn" style="width:100%; max-width:none; margin-top:8px;">Зберегти в каталог</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="shareGameScreen" role="dialog" aria-modal="true" aria-labelledby="shareGameTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="shareGameTitle">Поділитися грою</h2>
+        <button type="button" class="close-btn" id="closeShareGameBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="hint" id="shareGameName"></p>
+        <canvas id="shareQrCanvas" class="share-qr" width="220" height="220" aria-label="QR-код"></canvas>
+        <p class="label">Код гри (можна скопіювати)</p>
+        <textarea class="formula-input share-code" id="shareCodeText" rows="4" readonly></textarea>
+        <div class="share-actions">
+          <button type="button" class="mini-btn sb-primary" id="copyShareCodeBtn">Скопіювати код</button>
+        </div>
+        <p class="sb-status" id="shareStatus" hidden></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="importGameScreen" role="dialog" aria-modal="true" aria-labelledby="importGameTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="importGameTitle">Імпорт гри</h2>
+        <button type="button" class="close-btn" id="closeImportGameBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="hint">Встав код гри (з QR/повідомлення). Гра розшифрується на цьому пристрої.</p>
+        <textarea class="formula-input share-code" id="importCodeInput" rows="5" placeholder="Встав код гри..."></textarea>
+        <p class="sb-error" id="importGameError" hidden></p>
+        <div class="share-actions">
+          <button type="button" class="mini-btn sb-primary" id="confirmImportBtn">Імпортувати</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="overlay" id="settingsScreen" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
@@ -547,6 +676,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
+  <script src="./qrcode.js"></script>
   <script src="./config.js"></script>
   <script src="./sb.js"></script>
   <script src="./app.js"></script>

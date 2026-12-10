@@ -133,3 +133,30 @@ create policy "game_results_select" on public.game_results
 drop policy if exists "game_results_insert_own" on public.game_results;
 create policy "game_results_insert_own" on public.game_results
   for insert to authenticated with check (user_id = auth.uid());
+-- =========================
+-- PUBLIC GAMES CATALOG (shared)
+-- =========================
+-- Shared game templates. Readable by everyone (including anon) so games can be played without account.
+-- Insert allowed for anon/authenticated to support "publish game" from the app.
+create table if not exists public.public_games (
+  id uuid primary key default gen_random_uuid(),
+  title text not null,
+  description text not null default '',
+  min_players int not null default 2,
+  max_players int not null default 4,
+  payload jsonb not null default '{}'::jsonb,
+  author_name text not null default '',
+  created_at timestamptz not null default now()
+);
+
+alter table public.public_games enable row level security;
+
+drop policy if exists "public_games_select_all" on public.public_games;
+create policy "public_games_select_all" on public.public_games
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists "public_games_insert_all" on public.public_games;
+create policy "public_games_insert_all" on public.public_games
+  for insert to anon, authenticated
+  with check (char_length(title) between 1 and 60);
