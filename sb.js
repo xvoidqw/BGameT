@@ -28,8 +28,10 @@
 
   const SETTINGS_LOCK_KEY = 'bgamet.settingsLock.v1';
   const SETTINGS_UNLOCK_KEY = 'bgamet.settingsUnlock.v1';
+  const ACCESS_SETUP_KEY = 'bgamet.accessSetup.v1';
   let settingsLockBusy = false;
   let confirmBusy = false;
+  let setupExisting = false; // «у мене вже є пароль» у першому налаштуванні доступу
   let platformAuthAvailable = null; // null = ще не перевіряли
   let pendingSettingsUnlock = false; // підтвердили email за посиланням → відкрити налаштування
 
@@ -53,10 +55,14 @@
       'sbStatRolls', 'sbRecentList',
       'sbLockHint', 'sbEnableLockBtn',
       'sbDisableLockBtn', 'sbLockSettingsStatus',
-      'sbConfirmScreen', 'closeConfirmBtn', 'sbConfirmBioBlock', 'sbConfirmBioBtn',
+      'sbConfirmScreen', 'closeConfirmBtn', 'sbConfirmTitle', 'sbConfirmIntro',
+      'sbConfirmSetupBlock', 'sbSetupPassword', 'sbSetupPassword2',
+      'sbSetupPasswordBtn', 'sbSetupStatus', 'sbSetupHaveBtn',
+      'sbConfirmMethodsBlock', 'sbConfirmBioBlock', 'sbConfirmBioBtn',
       'sbConfirmBioStatus', 'sbConfirmPassword', 'sbConfirmPasswordBtn',
       'sbConfirmPasswordStatus', 'sbConfirmCode', 'sbConfirmVerifyBtn',
-      'sbConfirmSendCodeBtn', 'sbConfirmCodeStatus', 'sbConfirmSignOutBtn',
+      'sbConfirmSendCodeBtn', 'sbConfirmCodeStatus', 'sbConfirmCodeBlock',
+      'sbConfirmSignOutBtn',
       'sbSettingsBtn', 'accountSettingsScreen', 'closeAccountSettingsBtn',
       'sbSaveEmailBtn', 'sbEmailEdit', 'sbEmailStatus', 'sbSettingsStatus',
       'sbShareProfileBtn', 'sbShowQrBtn', 'sbShareStatus',
@@ -107,7 +113,9 @@
       .then(() => {
         if (pendingSettingsUnlock && session) {
           pendingSettingsUnlock = false;
+          markAccessConfigured();
           openAccountSettings();
+          setStatus(el.sbProfileStatus, 'Особу підтверджено ✓', false);
         }
       })
       .catch(() => {});
@@ -574,6 +582,17 @@
     if (el.sbConfirmCode) el.sbConfirmCode.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); verifyConfirmCode(); }
     });
+    if (el.sbSetupPasswordBtn) el.sbSetupPasswordBtn.addEventListener('click', setupAccessPassword);
+    if (el.sbSetupPassword2) el.sbSetupPassword2.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); setupAccessPassword(); }
+    });
+    if (el.sbSetupHaveBtn) el.sbSetupHaveBtn.addEventListener('click', () => {
+      if (!session) return;
+      setupExisting = true;
+      setStatus(el.sbSetupStatus, '', false);
+      refreshConfirmUi();
+      if (el.sbConfirmPassword) el.sbConfirmPassword.focus();
+    });
     if (el.sbConfirmSignOutBtn) el.sbConfirmSignOutBtn.addEventListener('click', signOutFromConfirm);
   }
 
@@ -648,6 +667,48 @@
       localStorage.removeItem(SETTINGS_LOCK_KEY);
     } catch (err) {
       // не критично
+    }
+  }
+
+  // Одноразове налаштування доступу на рівні акаунта (як у банку).
+  function readAccessSetupLocal() {
+    try {
+      const raw = localStorage.getItem(ACCESS_SETUP_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj.userId !== 'string') return null;
+      return obj;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function markAccessConfiguredLocal() {
+    if (!session) return;
+    try {
+      localStorage.setItem(ACCESS_SETUP_KEY, JSON.stringify({
+        userId: session.user.id,
+        at: Date.now()
+      }));
+    } catch (err) {
+      // не критично
+    }
+  }
+
+  function isAccessConfigured() {
+    if (!session) return false;
+    const meta = session.user && session.user.user_metadata;
+    if (meta && meta.access_setup === true) return true;
+    const local = readAccessSetupLocal();
+    if (local && local.userId === session.user.id) return true;
+    const lock = readSettingsLock();
+    return !!(lock && lock.userId === session.user.id);
+  }
+
+  function markAccessConfigured(syncRemote) {
+    markAccessConfiguredLocal();
+    if (syncRemote !== false && client) {
+      client.auth.updateUser({ data: { access_setup: true } }).catch(() => {});
     }
   }
 
@@ -773,11 +834,15 @@
 
   function openConfirmSheet() {
     if (!session) return;
+    setupExisting = false;
     setStatus(el.sbConfirmBioStatus, '', false);
     setStatus(el.sbConfirmPasswordStatus, '', false);
     setStatus(el.sbConfirmCodeStatus, '', false);
+    setStatus(el.sbSetupStatus, '', false);
     if (el.sbConfirmPassword) el.sbConfirmPassword.value = '';
     if (el.sbConfirmCode) el.sbConfirmCode.value = '';
+    if (el.sbSetupPassword) el.sbSetupPassword.value = '';
+    if (el.sbSetupPassword2) el.sbSetupPassword2.value = '';
     refreshConfirmUi();
     openSheet(el.sbConfirmScreen);
   }
@@ -786,21 +851,38 @@
     const supported = platformAuthAvailable !== false;
     const lock = readSettingsLock();
     const mine = !!(lock && session && lock.userId === session.user.id);
+    const configured = isAccessConfigured();
+    const setupMode = !configured;
+    const showMethods = configured || setupExisting;
 
+    if (el.sbConfirmTitle) {
+      el.sbConfirmTitle.textContent = showMethods ? 'Підтвердіть особу' : 'Налаштуйте доступ';
+    }
+    if (el.sbConfirmIntro) {
+      el.sbConfirmIntro.textContent = showMethods
+        ? 'Щоб відкрити налаштування акаунта, підтвердьте, що це ви. Оберіть будь-який спосіб входу.'
+        : 'Як у банку: один раз створіть пароль доступу. Поки його немає, налаштування акаунта закриті.';
+    }
+    if (el.sbConfirmSetupBlock) el.sbConfirmSetupBlock.hidden = !setupMode;
+    if (el.sbConfirmMethodsBlock) el.sbConfirmMethodsBlock.hidden = !showMethods;
+    if (el.sbConfirmCodeBlock) el.sbConfirmCodeBlock.hidden = setupExisting;
     if (el.sbConfirmBioBlock) el.sbConfirmBioBlock.hidden = !supported;
     if (el.sbConfirmBioBtn) {
       el.sbConfirmBioBtn.textContent = mine ? 'Підтвердити біометрією' : 'Увімкнути біометрію та підтвердити';
       el.sbConfirmBioBtn.disabled = settingsLockBusy;
     }
+    if (el.sbSetupPasswordBtn) el.sbSetupPasswordBtn.disabled = confirmBusy;
+    if (el.sbSetupHaveBtn) el.sbSetupHaveBtn.disabled = confirmBusy;
     if (el.sbConfirmPasswordBtn) el.sbConfirmPasswordBtn.disabled = confirmBusy;
     if (el.sbConfirmSendCodeBtn) el.sbConfirmSendCodeBtn.disabled = confirmBusy;
     if (el.sbConfirmVerifyBtn) el.sbConfirmVerifyBtn.disabled = confirmBusy;
     if (el.sbConfirmSignOutBtn) el.sbConfirmSignOutBtn.disabled = confirmBusy || settingsLockBusy;
   }
 
-  function unlockSettings() {
+  function unlockSettings(syncRemote) {
     clearSettingsUnlockFlag();
     pendingSettingsUnlock = false;
+    markAccessConfigured(syncRemote);
     closeSheet(el.sbConfirmScreen);
     openAccountSettings();
     setStatus(el.sbProfileStatus, 'Особу підтверджено ✓', false);
@@ -851,6 +933,39 @@
       unlockSettings();
     } catch (err) {
       setStatus(el.sbConfirmPasswordStatus, errMessage(err), true);
+    } finally {
+      confirmBusy = false;
+      refreshConfirmUi();
+    }
+  }
+
+  async function setupAccessPassword() {
+    if (!session || confirmBusy) return;
+    const p1 = el.sbSetupPassword ? el.sbSetupPassword.value : '';
+    const p2 = el.sbSetupPassword2 ? el.sbSetupPassword2.value : '';
+    if (!p1 || p1.length < 6) {
+      return setStatus(el.sbSetupStatus, 'Пароль має містити щонайменше 6 символів', true);
+    }
+    if (p1 !== p2) {
+      return setStatus(el.sbSetupStatus, 'Паролі не збігаються', true);
+    }
+
+    confirmBusy = true;
+    refreshConfirmUi();
+    setStatus(el.sbSetupStatus, 'Створюю пароль доступу…', false);
+    try {
+      const { error } = await client.auth.updateUser({
+        password: p1,
+        data: { access_setup: true }
+      });
+      if (error) throw new Error(mapAuthError(error.message));
+      if (el.sbSetupPassword) el.sbSetupPassword.value = '';
+      if (el.sbSetupPassword2) el.sbSetupPassword2.value = '';
+      markAccessConfiguredLocal();
+      setStatus(el.sbSetupStatus, '', false);
+      unlockSettings(false);
+    } catch (err) {
+      setStatus(el.sbSetupStatus, errMessage(err), true);
     } finally {
       confirmBusy = false;
       refreshConfirmUi();
@@ -1519,6 +1634,7 @@
     if (m.indexOf('Invalid login credentials') !== -1) return 'Невірний email або пароль';
     if (m.indexOf('User already registered') !== -1 || m.indexOf('already been registered') !== -1) return 'Користувач із таким email уже зареєстрований';
     if (m.indexOf('Password should be') !== -1) return 'Пароль має бути щонайменше 6 символів';
+    if (m.indexOf('different from the old password') !== -1) return 'Новий пароль має відрізнятися від старого';
     if (m.indexOf('Token has expired') !== -1 || m.indexOf('otp_expired') !== -1 || m.indexOf('OTP expired') !== -1) return 'Код невірний або прострочений — надішліть новий';
     if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email (або вимкніть «Confirm email» у Supabase)';
     if (m.indexOf('rate limit') !== -1 || m.indexOf('Rate limit') !== -1) return 'Забагато листів — зачекайте хвилину';
