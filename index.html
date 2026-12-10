@@ -3,9 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="BGameT — кубики для настільних ігор.">
+  <meta name="description" content="BGameT — кубики, рахунок, таймер і каталог для настільних ігор.">
+  <meta name="theme-color" content="#1f7a55">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>BGameT — Кубики</title>
   <link rel="icon" href="./assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="./manifest.json">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -849,5 +853,12 @@
   <script src="./config.js"></script>
   <script src="./sb.js?v=11"></script>
   <script src="./app.js?v=11"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 </html>
