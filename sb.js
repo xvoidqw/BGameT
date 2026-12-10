@@ -21,6 +21,10 @@
   let dataBusy = false;
   let redirectError = '';      // помилка повернення з листа (показуємо на екрані входу)
   let pendingWelcome = false;  // щойно увійшли за посиланням → підсвітити успіх
+  let pendingFriendEmail = ''; // email із QR/посилання-запрошення
+  let pendingFriendFrom = '';  // імʼя того, хто запросив
+  let friendHintShown = false;
+  const FRIEND_INVITE_KEY = 'bgamet.friendInvite.v1';
 
   let friends = [];            // профілі друзів
   let requestsIn = [];         // вхідні запити в друзі
@@ -40,10 +44,18 @@
       'sbNewPassword', 'sbSavePasswordBtn', 'sbPasswordStatus',
       'sbProfileStatus', 'sbSignOutBtn', 'sbStatTotal', 'sbStatDice', 'sbStatScore',
       'sbStatRolls', 'sbRecentList',
+      'sbSettingsBtn', 'accountSettingsScreen', 'closeAccountSettingsBtn',
+      'sbSaveEmailBtn', 'sbEmailEdit', 'sbEmailStatus', 'sbSettingsStatus',
+      'sbShareProfileBtn', 'sbShowQrBtn', 'sbShareStatus',
+      'sbFriendQrScreen', 'closeFriendQrBtn', 'sbFriendQrCanvas', 'sbInviteUrl',
+      'sbCopyInviteBtn', 'sbShareInviteBtn', 'sbInviteStatus',
       'sbFriendsHint', 'sbFriendsHintText', 'sbToAccountBtn', 'sbFriendsCard',
       'sbAddEmail', 'sbAddBtn', 'sbAddStatus', 'sbRequestsBlock', 'sbRequestsList',
       'sbInvitesBlock', 'sbInvitesList', 'sbFriendsList'
     ].forEach((id) => { el[id] = document.getElementById(id); });
+
+    loadPendingFriendInvite();
+    readFriendInvite();
 
     if (!client) {
       render();
@@ -52,6 +64,7 @@
 
     bindAuth();
     bindFriends();
+    bindAccountUi();
 
     client.auth.onAuthStateChange((_event, next) => {
       session = next || null;
@@ -59,7 +72,7 @@
         profile = null;
         clearData();
       }
-      refreshAll();
+      refreshAll().then(applyFriendInvite);
     });
 
     // Спочатку обробляємо повернення з листа (токени/код/помилка), потім — звичайну сесію.
@@ -68,8 +81,9 @@
       .then(() => client.auth.getSession())
       .then(({ data }) => {
         session = (data && data.session) || null;
-        refreshAll();
+        return refreshAll();
       })
+      .then(applyFriendInvite)
       .catch(() => {});
   }
 
@@ -201,18 +215,31 @@
       return;
     }
 
-    if (meta && !sel.data.display_name) {
+    let row = sel.data;
+    const authEmail = (user.email || '').trim();
+
+    // тримаємо profiles.email у синхроні з auth (пошук друзів іде за profiles.email)
+    if (authEmail && String(row.email || '').toLowerCase() !== authEmail.toLowerCase()) {
+      const updEmail = await client.from('profiles')
+        .update({ email: authEmail })
+        .eq('id', user.id)
+        .select('id,email,display_name')
+        .single();
+      if (updEmail.error) throw updEmail.error;
+      row = updEmail.data;
+    }
+
+    if (meta && !row.display_name) {
       const upd = await client.from('profiles')
         .update({ display_name: meta })
         .eq('id', user.id)
         .select('id,email,display_name')
         .single();
       if (upd.error) throw upd.error;
-      if (seq === refreshSeq) profile = upd.data;
-      return;
+      row = upd.data;
     }
 
-    if (seq === refreshSeq) profile = sel.data;
+    if (seq === refreshSeq) profile = row;
   }
 
   async function loadAll(seq) {
@@ -330,7 +357,7 @@
       pendingWelcome = false;
       setStatus(el.sbProfileStatus, 'Вхід успішний ✓', false);
       const nav = document.getElementById('navAccount');
-      if (nav) setTimeout(() => nav.click(), 0);
+      if (nav && !pendingFriendEmail) setTimeout(() => nav.click(), 0);
     }
 
     renderProfile();
@@ -347,6 +374,7 @@
     el.sbProfileName.textContent = name;
     el.sbProfileEmail.textContent = email;
     if (document.activeElement !== el.sbNameEdit) el.sbNameEdit.value = name;
+    if (el.sbEmailEdit && document.activeElement !== el.sbEmailEdit) el.sbEmailEdit.value = email;
   }
 
   function renderStats() {
@@ -489,7 +517,45 @@
     });
     el.sbSaveNameBtn.addEventListener('click', saveName);
     el.sbSavePasswordBtn.addEventListener('click', savePassword);
-    el.sbSignOutBtn.addEventListener('click', () => { client.auth.signOut().catch(() => {}); });
+    el.sbSignOutBtn.addEventListener('click', () => {
+      closeSheet(el.accountSettingsScreen);
+      client.auth.signOut().catch(() => {});
+    });
+  }
+
+  function bindAccountUi() {
+    if (el.sbSettingsBtn) el.sbSettingsBtn.addEventListener('click', openAccountSettings);
+    if (el.closeAccountSettingsBtn) el.closeAccountSettingsBtn.addEventListener('click', () => closeSheet(el.accountSettingsScreen));
+    if (el.sbSaveEmailBtn) el.sbSaveEmailBtn.addEventListener('click', saveEmail);
+    if (el.sbShareProfileBtn) el.sbShareProfileBtn.addEventListener('click', () => shareProfile(el.sbShareStatus));
+    if (el.sbShowQrBtn) el.sbShowQrBtn.addEventListener('click', openFriendQr);
+    if (el.closeFriendQrBtn) el.closeFriendQrBtn.addEventListener('click', () => closeSheet(el.sbFriendQrScreen));
+    if (el.sbCopyInviteBtn) el.sbCopyInviteBtn.addEventListener('click', copyInviteLink);
+    if (el.sbShareInviteBtn) el.sbShareInviteBtn.addEventListener('click', () => shareProfile(el.sbInviteStatus));
+  }
+
+  function openSheet(node) {
+    if (!node) return;
+    const api = window.BGameTUi;
+    if (api && typeof api.openOverlay === 'function') api.openOverlay(node);
+    else { node.hidden = false; document.body.style.overflow = 'hidden'; }
+  }
+
+  function closeSheet(node) {
+    if (!node) return;
+    const api = window.BGameTUi;
+    if (api && typeof api.closeOverlay === 'function') api.closeOverlay(node);
+    else { node.hidden = true; document.body.style.overflow = ''; }
+  }
+
+  function openAccountSettings() {
+    if (!session) return;
+    if (el.sbNameEdit) el.sbNameEdit.value = (profile && profile.display_name) || '';
+    if (el.sbEmailEdit) el.sbEmailEdit.value = (profile && profile.email) || (session.user && session.user.email) || '';
+    setStatus(el.sbSettingsStatus, '', false);
+    setStatus(el.sbEmailStatus, '', false);
+    setStatus(el.sbPasswordStatus, '', false);
+    openSheet(el.accountSettingsScreen);
   }
 
   function resetOtpUi() {
@@ -638,9 +704,9 @@
   async function saveName() {
     if (!session || dataBusy) return;
     const name = el.sbNameEdit.value.trim().slice(0, 30);
-    if (!name) return setStatus(el.sbProfileStatus, 'Ім’я не може бути порожнім', true);
+    if (!name) return setStatus(el.sbSettingsStatus, 'Ім’я не може бути порожнім', true);
     dataBusy = true;
-    setStatus(el.sbProfileStatus, 'Зберігаю…', false);
+    setStatus(el.sbSettingsStatus, 'Зберігаю…', false);
     try {
       const res = await client.from('profiles')
         .update({ display_name: name })
@@ -650,9 +716,9 @@
       if (res.error) throw res.error;
       profile = res.data;
       renderProfile();
-      setStatus(el.sbProfileStatus, 'Збережено ✓', false);
+      setStatus(el.sbSettingsStatus, 'Збережено ✓', false);
     } catch (err) {
-      setStatus(el.sbProfileStatus, errMessage(err), true);
+      setStatus(el.sbSettingsStatus, errMessage(err), true);
     } finally {
       dataBusy = false;
     }
@@ -678,6 +744,191 @@
       dataBusy = false;
       el.sbSavePasswordBtn.disabled = false;
     }
+  }
+
+  async function saveEmail() {
+    if (!session || dataBusy) return;
+    const email = el.sbEmailEdit.value.trim().toLowerCase();
+    if (!email || email.indexOf('@') === -1) {
+      return setStatus(el.sbEmailStatus, 'Введіть коректний email', true);
+    }
+    if (email === String(session.user.email || '').toLowerCase()) {
+      return setStatus(el.sbEmailStatus, 'Це вже ваш email', false);
+    }
+    dataBusy = true;
+    el.sbSaveEmailBtn.disabled = true;
+    setStatus(el.sbEmailStatus, 'Зберігаю…', false);
+    try {
+      const { data, error } = await client.auth.updateUser({ email });
+      if (error) throw new Error(mapAuthError(error.message));
+      const user = data && data.user;
+      if (user && user.new_email) {
+        setStatus(el.sbEmailStatus,
+          `На ${user.new_email} надіслано лист для підтвердження. Email зміниться після підтвердження.`, false);
+      } else {
+        const upd = await client.from('profiles')
+          .update({ email })
+          .eq('id', session.user.id)
+          .select('id,email,display_name')
+          .single();
+        if (upd.error) throw upd.error;
+        profile = upd.data;
+        renderProfile();
+        setStatus(el.sbEmailStatus, 'Email оновлено ✓', false);
+      }
+    } catch (err) {
+      setStatus(el.sbEmailStatus, errMessage(err), true);
+    } finally {
+      dataBusy = false;
+      el.sbSaveEmailBtn.disabled = false;
+    }
+  }
+
+  // ---------- запрошення друга (посилання / QR) ----------
+
+  function inviteEmail() {
+    return ((profile && profile.email) || (session && session.user && session.user.email) || '').trim();
+  }
+
+  function buildInviteUrl() {
+    const base = new URL('.', window.location.href);
+    base.hash = '';
+    base.search = '';
+    const email = inviteEmail();
+    if (email) base.searchParams.set('friend', email);
+    const name = ((profile && profile.display_name) || '').trim();
+    if (name) base.searchParams.set('from', name.slice(0, 40));
+    return base.href;
+  }
+
+  async function shareProfile(statusNode) {
+    const node = statusNode || el.sbShareStatus;
+    const email = inviteEmail();
+    if (!email) return setStatus(node, 'Спочатку увійдіть в акаунт.', true);
+    const url = buildInviteUrl();
+    const name = ((profile && profile.display_name) || '').trim();
+    const text = `${name || 'Друг'} запрошує тебе в BGameT — додай у друзі:`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'BGameT', text, url });
+        setStatus(node, 'Запрошення надіслано ✓', false);
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    const subject = encodeURIComponent('BGameT — запрошення в друзі');
+    const body = encodeURIComponent(`${text}\n${url}`);
+    window.location.href = `mailto:?subject=${subject}&body=${body}`;
+    setStatus(node, 'Відкрито пошту для надсилання запрошення.', false);
+  }
+
+  async function copyInviteLink() {
+    const url = (el.sbInviteUrl && el.sbInviteUrl.value) || buildInviteUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      setStatus(el.sbInviteStatus, 'Посилання скопійовано ✓', false);
+    } catch (err) {
+      if (el.sbInviteUrl) {
+        el.sbInviteUrl.focus();
+        el.sbInviteUrl.select();
+      }
+      setStatus(el.sbInviteStatus, 'Виділи посилання і скопіюй вручну.', false);
+    }
+  }
+
+  function openFriendQr() {
+    if (!session) return;
+    const url = buildInviteUrl();
+    if (el.sbInviteUrl) el.sbInviteUrl.value = url;
+    if (el.sbFriendQrCanvas && window.BGameTUi && typeof window.BGameTUi.drawQr === 'function') {
+      window.BGameTUi.drawQr(el.sbFriendQrCanvas, url);
+    }
+    setStatus(el.sbInviteStatus, '', false);
+    openSheet(el.sbFriendQrScreen);
+  }
+
+  function loadPendingFriendInvite() {
+    try {
+      const raw = localStorage.getItem(FRIEND_INVITE_KEY);
+      if (!raw) return;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj.email !== 'string' || obj.email.indexOf('@') === -1) return;
+      if (obj.at && Date.now() - Number(obj.at) > 7 * 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(FRIEND_INVITE_KEY);
+        return;
+      }
+      pendingFriendEmail = obj.email.trim().toLowerCase();
+      pendingFriendFrom = String(obj.from || '').slice(0, 40);
+    } catch (err) {
+      // пошкоджені дані — ігноруємо
+    }
+  }
+
+  function savePendingFriendInvite() {
+    try {
+      if (pendingFriendEmail) {
+        localStorage.setItem(FRIEND_INVITE_KEY, JSON.stringify({
+          email: pendingFriendEmail,
+          from: pendingFriendFrom,
+          at: Date.now()
+        }));
+      } else {
+        localStorage.removeItem(FRIEND_INVITE_KEY);
+      }
+    } catch (err) {
+      // сховище недоступне — не критично
+    }
+  }
+
+  function readFriendInvite() {
+    try {
+      const url = new URL(window.location.href);
+      const friend = (url.searchParams.get('friend') || '').trim().toLowerCase();
+      const from = (url.searchParams.get('from') || '').trim();
+      if (!friend || friend.indexOf('@') === -1) return;
+      pendingFriendEmail = friend;
+      pendingFriendFrom = from.slice(0, 40);
+      friendHintShown = false;
+      savePendingFriendInvite();
+      url.searchParams.delete('friend');
+      url.searchParams.delete('from');
+      const search = url.searchParams.toString();
+      window.history.replaceState(null, '', url.pathname + (search ? '?' + search : '') + url.hash);
+    } catch (err) {
+      // некоректний URL — просто ігноруємо
+    }
+  }
+
+  function applyFriendInvite() {
+    if (!pendingFriendEmail) return;
+    const email = pendingFriendEmail;
+    const from = pendingFriendFrom;
+    const navFriends = document.getElementById('navFriends');
+
+    if (!session) {
+      if (!friendHintShown && el.sbFriendsHintText) {
+        friendHintShown = true;
+        el.sbFriendsHintText.textContent =
+          `Друг${from ? ' ' + from : ''} запрошує тебе (${email}). Увійдіть в акаунт, щоб додати його.`;
+        if (navFriends) navFriends.click();
+      }
+      return;
+    }
+
+    pendingFriendEmail = '';
+    pendingFriendFrom = '';
+    savePendingFriendInvite();
+    if (el.sbAddEmail) {
+      el.sbAddEmail.value = email;
+      if (typeof el.sbAddEmail.focus === 'function') el.sbAddEmail.focus({ preventScroll: true });
+    }
+    if (navFriends) navFriends.click();
+    setStatus(el.sbAddStatus,
+      `Запрошення${from ? ' від ' + from : ''}: ${email}. Натисни «Додати», щоб надіслати запит.`, false);
+    if (window.BGameTUi && typeof window.BGameTUi.setScreen === 'function') window.BGameTUi.setScreen('friends');
   }
 
   // ---------- друзі ----------
@@ -867,7 +1118,7 @@
   function mapAuthError(msg) {
     const m = String(msg || '');
     if (m.indexOf('Invalid login credentials') !== -1) return 'Невірний email або пароль';
-    if (m.indexOf('User already registered') !== -1) return 'Користувач із таким email уже зареєстрований';
+    if (m.indexOf('User already registered') !== -1 || m.indexOf('already been registered') !== -1) return 'Користувач із таким email уже зареєстрований';
     if (m.indexOf('Password should be') !== -1) return 'Пароль має бути щонайменше 6 символів';
     if (m.indexOf('Token has expired') !== -1 || m.indexOf('otp_expired') !== -1 || m.indexOf('OTP expired') !== -1) return 'Код невірний або прострочений — надішліть новий';
     if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email (або вимкніть «Confirm email» у Supabase)';

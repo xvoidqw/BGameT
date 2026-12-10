@@ -176,6 +176,9 @@
   const importGameError = document.getElementById('importGameError');
   const confirmImportBtn = document.getElementById('confirmImportBtn');
 
+  const accountSettingsScreen = document.getElementById('accountSettingsScreen');
+  const sbFriendQrScreen = document.getElementById('sbFriendQrScreen');
+
   const timerPlayerName = document.getElementById('timerPlayerName');
   const timerDisplay = document.getElementById('timerDisplay');
   const timerBarFill = document.getElementById('timerBarFill');
@@ -214,6 +217,7 @@
     renderCatalog();
     setScreen('catalog');
     startTimerLoop();
+    window.BGameTUi = { openOverlay, closeOverlay, drawQr, setScreen };
     if (window.BGameTsb && typeof window.BGameTsb.init === 'function') {
       window.BGameTsb.init();
     }
@@ -337,7 +341,7 @@
     opSet.addEventListener('click', () => setOpsMode('set'));
     applyOpBtn.addEventListener('click', applyPlayerOp);
 
-    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen, gameEditorScreen, shareGameScreen, importGameScreen].forEach((overlay) => {
+    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen, gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbFriendQrScreen].forEach((overlay) => {
       if (!overlay) return;
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) closeOverlay(overlay);
@@ -354,6 +358,8 @@
         closeOverlay(gameEditorScreen);
         closeOverlay(shareGameScreen);
         closeOverlay(importGameScreen);
+        closeOverlay(accountSettingsScreen);
+        closeOverlay(sbFriendQrScreen);
         if (newGameScreen) newGameScreen.hidden = true;
       }
     });
@@ -367,7 +373,10 @@
   function closeOverlay(overlay) {
     if (!overlay) return;
     overlay.hidden = true;
-    const anyOpen = [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen].some((el) => el && !el.hidden);
+    const anyOpen = [
+      settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen,
+      gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbFriendQrScreen
+    ].some((el) => el && !el.hidden);
     if (!anyOpen) {
       document.body.style.overflow = '';
     }
@@ -945,18 +954,18 @@
     }
   }
 
-  function drawShareQr(text) {
-    if (!shareQrCanvas) return;
-    const ctx = shareQrCanvas.getContext('2d');
+  function drawQr(canvas, text) {
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.clearRect(0, 0, shareQrCanvas.width, shareQrCanvas.height);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
     try {
       if (typeof qrcode !== 'function') throw new Error('no-lib');
       const qr = qrcode(0, 'M');
       qr.addData(text);
       qr.make();
       const count = qr.getModuleCount();
-      const size = shareQrCanvas.width;
+      const size = canvas.width;
       const cell = Math.floor(size / (count + 2));
       const margin = Math.floor((size - cell * count) / 2);
       ctx.fillStyle = '#ffffff';
@@ -970,12 +979,16 @@
     } catch (err) {
       // fallback: just clear; code is still copyable
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, shareQrCanvas.width, shareQrCanvas.height);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = '#667377';
       ctx.font = '14px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('QR недоступний', shareQrCanvas.width / 2, shareQrCanvas.height / 2);
+      ctx.fillText('QR недоступний', canvas.width / 2, canvas.height / 2);
     }
+  }
+
+  function drawShareQr(text) {
+    drawQr(shareQrCanvas, text);
   }
 
   function openShareGame(game) {

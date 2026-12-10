@@ -359,21 +359,15 @@
             <h2 id="sbProfileName">Гравець</h2>
             <p class="hint" id="sbProfileEmail"></p>
           </div>
-          <button type="button" class="mini-btn" id="sbSignOutBtn">Вийти</button>
+          <button type="button" class="icon-btn action-btn" id="sbSettingsBtn" aria-label="Налаштування акаунта" title="Налаштування">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3.5 13.2 5l2.1-.4 1 1.9 2 .8-.2 2.1 1.4 1.6-1.4 1.6.2 2.1-2 .8-1 1.9-2.1-.4L12 20.5 10.8 19l-2.1.4-1-1.9-2-.8.2-2.1L4.5 13l1.4-1.6-.2-2.1 2-.8 1-1.9 2.1.4L12 3.5Z"></path>
+              <circle cx="12" cy="12" r="2.7"></circle>
+            </svg>
+          </button>
         </div>
 
-        <div class="sb-row">
-          <input class="formula-input" id="sbNameEdit" type="text" maxlength="30" placeholder="Ім’я">
-          <button type="button" class="mini-btn sb-primary" id="sbSaveNameBtn">Зберегти</button>
-        </div>
         <p class="sb-status" id="sbProfileStatus" hidden></p>
-
-        <p class="sb-section-title">Пароль для входу</p>
-        <div class="sb-row">
-          <input class="formula-input" id="sbNewPassword" type="password" autocomplete="new-password" maxlength="72" placeholder="Новий пароль (мін. 6 символів)">
-          <button type="button" class="mini-btn sb-primary" id="sbSavePasswordBtn">Задати</button>
-        </div>
-        <p class="sb-status" id="sbPasswordStatus" hidden></p>
 
         <p class="sb-section-title">Статистика ігор</p>
         <div class="sb-stats">
@@ -382,6 +376,14 @@
           <div class="sb-stat"><span>Рахунок</span><b id="sbStatScore">0</b></div>
           <div class="sb-stat"><span>Бросків кубиків</span><b id="sbStatRolls">0</b></div>
         </div>
+
+        <p class="sb-section-title">Запросити друга</p>
+        <p class="hint">Поділися посиланням або QR-кодом — друг відкриє його, і твій email підставиться у формі додавання.</p>
+        <div class="share-actions">
+          <button type="button" class="mini-btn sb-primary" id="sbShareProfileBtn">Поділитися</button>
+          <button type="button" class="mini-btn" id="sbShowQrBtn">Мій QR-код</button>
+        </div>
+        <p class="sb-status" id="sbShareStatus" hidden></p>
 
         <p class="sb-section-title">Останні ігри</p>
         <div class="sb-list" id="sbRecentList"></div>
@@ -548,6 +550,67 @@
     </div>
   </div>
 
+  <div class="overlay" id="accountSettingsScreen" role="dialog" aria-modal="true" aria-labelledby="accountSettingsTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="accountSettingsTitle">Налаштування акаунта</h2>
+        <button type="button" class="close-btn" id="closeAccountSettingsBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <div class="setup-block">
+          <p class="label" for="sbNameEdit">Ім’я гравця</p>
+          <div class="sb-row">
+            <input class="formula-input" id="sbNameEdit" type="text" maxlength="30" placeholder="Ім’я">
+            <button type="button" class="mini-btn sb-primary" id="sbSaveNameBtn">Зберегти</button>
+          </div>
+          <p class="sb-status" id="sbSettingsStatus" hidden></p>
+        </div>
+
+        <div class="setup-block">
+          <p class="label" for="sbEmailEdit">Email</p>
+          <div class="sb-row">
+            <input class="formula-input" id="sbEmailEdit" type="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="you@example.com">
+            <button type="button" class="mini-btn" id="sbSaveEmailBtn">Змінити</button>
+          </div>
+          <p class="sb-status" id="sbEmailStatus" hidden></p>
+          <p class="hint">Якщо Supabase попросить підтвердити новий email — перейдіть за листом.</p>
+        </div>
+
+        <div class="setup-block">
+          <p class="label" for="sbNewPassword">Пароль</p>
+          <div class="sb-row">
+            <input class="formula-input" id="sbNewPassword" type="password" autocomplete="new-password" maxlength="72" placeholder="Новий пароль (мін. 6 символів)">
+            <button type="button" class="mini-btn sb-primary" id="sbSavePasswordBtn">Задати</button>
+          </div>
+          <p class="sb-status" id="sbPasswordStatus" hidden></p>
+          <p class="hint">Не обов’язково: можна входити й за листом. Пароль зручний, коли пошта поводиться нестабільно.</p>
+        </div>
+
+        <button type="button" class="mini-btn sb-submit" id="sbSignOutBtn">Вийти з акаунта</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="overlay" id="sbFriendQrScreen" role="dialog" aria-modal="true" aria-labelledby="sbFriendQrTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="sbFriendQrTitle">Мій QR-код</h2>
+        <button type="button" class="close-btn" id="closeFriendQrBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="hint">Друг сканує код камерою телефона — відкриється додаток, і твій email підставиться у формі додавання.</p>
+        <canvas id="sbFriendQrCanvas" class="share-qr" width="240" height="240" aria-label="QR-код для додавання друга"></canvas>
+        <p class="label">Посилання</p>
+        <input class="formula-input" id="sbInviteUrl" type="text" readonly>
+        <div class="share-actions">
+          <button type="button" class="mini-btn sb-primary" id="sbCopyInviteBtn">Скопіювати посилання</button>
+          <button type="button" class="mini-btn" id="sbShareInviteBtn">Поділитися</button>
+        </div>
+        <p class="sb-status" id="sbInviteStatus" hidden></p>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay" id="settingsScreen" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" hidden>
     <div class="overlay-panel">
       <div class="overlay-head">
@@ -685,7 +748,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
   <script src="./qrcode.js"></script>
   <script src="./config.js"></script>
-  <script src="./sb.js"></script>
-  <script src="./app.js"></script>
+  <script src="./sb.js?v=5"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>
