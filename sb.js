@@ -473,7 +473,12 @@
     try {
       const { error } = await client.auth.signInWithOtp({
         email,
-        options: { shouldCreateUser: true }
+        options: {
+          shouldCreateUser: true,
+          // Куди повертатися після натискання «Sign in» у листі —
+          // каталог додатку (не корінь сайту).
+          emailRedirectTo: new URL('.', window.location.href).href
+        }
       });
       if (error) throw new Error(mapAuthError(error.message));
       otpSent = true;
