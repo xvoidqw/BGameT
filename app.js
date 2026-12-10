@@ -60,6 +60,9 @@
   let publicCatalog = [];
   let catalogMode = 'local'; // 'local' | 'public'
   let editingGameId = null;
+  let editorStep = 1;
+  let qrScanStream = null;
+  let qrScanTimer = null;
 
   // Elements
   const diceCountValue = document.getElementById('diceCountValue');
@@ -155,12 +158,16 @@
   const editorDiceSides = document.getElementById('editorDiceSides');
   const editorDiceZero = document.getElementById('editorDiceZero');
   const editorScoreCounters = document.getElementById('editorScoreCounters');
+  const editorCounterNames = document.getElementById('editorCounterNames');
   const editorTimerEnabled = document.getElementById('editorTimerEnabled');
   const editorTimerRow = document.getElementById('editorTimerRow');
   const editorTimerSeconds = document.getElementById('editorTimerSeconds');
   const editorTimerPenalty = document.getElementById('editorTimerPenalty');
   const saveGameBtn = document.getElementById('saveGameBtn');
   const gameEditorError = document.getElementById('gameEditorError');
+  const editorPrevBtn = document.getElementById('editorPrevBtn');
+  const editorNextBtn = document.getElementById('editorNextBtn');
+  const gameEditorSummary = document.getElementById('gameEditorSummary');
 
   const shareGameScreen = document.getElementById('shareGameScreen');
   const closeShareGameBtn = document.getElementById('closeShareGameBtn');
@@ -175,6 +182,9 @@
   const importCodeInput = document.getElementById('importCodeInput');
   const importGameError = document.getElementById('importGameError');
   const confirmImportBtn = document.getElementById('confirmImportBtn');
+  const scanQrBtn = document.getElementById('scanQrBtn');
+  const stopScanBtn = document.getElementById('stopScanBtn');
+  const qrVideo = document.getElementById('qrVideo');
 
   const accountSettingsScreen = document.getElementById('accountSettingsScreen');
   const sbConfirmScreen = document.getElementById('sbConfirmScreen');
@@ -315,10 +325,35 @@
     if (editorToolScore) editorToolScore.addEventListener('change', syncEditorUi);
     if (editorTimerEnabled) editorTimerEnabled.addEventListener('change', syncEditorUi);
     if (editorDiceSides) editorDiceSides.addEventListener('input', syncEditorUi);
+    if (editorPrevBtn) editorPrevBtn.addEventListener('click', () => setEditorStep(editorStep - 1));
+    if (editorNextBtn) editorNextBtn.addEventListener('click', () => {
+      if (editorStep === 1) {
+        const title = (gameTitleInput ? gameTitleInput.value : '').trim();
+        if (!title) {
+          if (gameEditorError) { gameEditorError.hidden = false; gameEditorError.textContent = 'Введи назву гри.'; }
+          setEditorStep(1);
+          if (gameTitleInput) gameTitleInput.focus();
+          return;
+        }
+        if (gameEditorError) { gameEditorError.hidden = true; gameEditorError.textContent = ''; }
+      }
+      if (editorStep === 2) {
+        const diceEnabled = !!(editorToolDice && editorToolDice.checked);
+        const scoreEnabled = !!(editorToolScore && editorToolScore.checked);
+        if (!diceEnabled && !scoreEnabled) {
+          if (gameEditorError) { gameEditorError.hidden = false; gameEditorError.textContent = 'Обери хоча б один інструмент.'; }
+          return;
+        }
+        if (gameEditorError) { gameEditorError.hidden = true; gameEditorError.textContent = ''; }
+      }
+      setEditorStep(editorStep + 1);
+    });
     if (closeShareGameBtn) closeShareGameBtn.addEventListener('click', () => closeOverlay(shareGameScreen));
     if (copyShareCodeBtn) copyShareCodeBtn.addEventListener('click', copyShareCode);
-    if (closeImportGameBtn) closeImportGameBtn.addEventListener('click', () => closeOverlay(importGameScreen));
+    if (closeImportGameBtn) closeImportGameBtn.addEventListener('click', () => { stopQrScan(); closeOverlay(importGameScreen); });
     if (confirmImportBtn) confirmImportBtn.addEventListener('click', confirmImportGame);
+    if (scanQrBtn) scanQrBtn.addEventListener('click', startQrScan);
+    if (stopScanBtn) stopScanBtn.addEventListener('click', stopQrScan);
     if (catalogList) catalogList.addEventListener('click', onCatalogClick);
 
     timerToggleBtn.addEventListener('click', toggleTimer);
@@ -374,6 +409,7 @@
 
   function closeOverlay(overlay) {
     if (!overlay) return;
+    if (overlay === importGameScreen) stopQrScan();
     overlay.hidden = true;
     const anyOpen = [
       settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen,
@@ -564,9 +600,12 @@
       mode: diceSrc.mode === 'numbers' ? 'numbers' : 'dots'
     };
     if (dice.sides > 9) dice.mode = 'numbers';
+    const counterNamesRaw = Array.isArray(scoreSrc.counterNames) ? scoreSrc.counterNames : String(scoreSrc.counterNames || '').split(',');
+    const counterNames = counterNamesRaw.map((s) => String(s).trim().slice(0, 12)).filter(Boolean).slice(0, 12);
     const score = {
       enabled: scoreEnabled,
-      counters: clampInt(scoreSrc.counters, 1, 12, 1),
+      counters: clampInt(scoreSrc.counters, 1, 12, counterNames.length || 1),
+      counterNames,
       timer: {
         enabled: !!timerSrc.enabled,
         seconds: clampInt(timerSrc.seconds, 5, 9999, 30),
@@ -728,6 +767,42 @@
     return checked ? checked.value : 'split';
   }
 
+  function setEditorStep(step) {
+    editorStep = Math.min(3, Math.max(1, step));
+    document.querySelectorAll('.wizard-pane[data-step]').forEach((pane) => {
+      pane.hidden = pane.dataset.step !== String(editorStep);
+    });
+    document.querySelectorAll('.wizard-step[data-step]').forEach((el) => {
+      const n = Number(el.dataset.step);
+      el.classList.toggle('active', n === editorStep);
+      el.classList.toggle('done', n < editorStep);
+    });
+    if (editorPrevBtn) editorPrevBtn.hidden = editorStep === 1;
+    if (editorNextBtn) editorNextBtn.hidden = editorStep === 3;
+    if (gameEditorError && editorStep !== 3) { gameEditorError.hidden = true; gameEditorError.textContent = ''; }
+    if (editorStep === 3) updateEditorSummary();
+    const body = gameEditorScreen ? gameEditorScreen.querySelector('.overlay-body') : null;
+    if (body) body.scrollTop = 0;
+  }
+
+  function updateEditorSummary() {
+    if (!gameEditorSummary) return;
+    const g = readEditorGame();
+    const lines = [];
+    lines.push(`Назва: ${g.title || '—'}`);
+    lines.push(`Гравці: ${g.players.min}–${g.players.max}`);
+    if (g.desc) lines.push(`Опис: ${g.desc}`);
+    if (g.tools.dice.enabled) lines.push(`Кубики: ${g.tools.dice.count} шт, d${g.tools.dice.sides}, ${g.tools.dice.allowZero ? 'з нулем' : 'без нуля'}, ${g.tools.dice.mode === 'numbers' ? 'числа' : 'крапки'}`);
+    if (g.tools.score.enabled) {
+      const names = (g.tools.score.counterNames || []).join(', ');
+      lines.push(`Рахунок: ${g.tools.score.counters} ліч.` + (names ? ` (${names})` : ''));
+      if (g.tools.score.timer.enabled) lines.push(`Таймер: ${g.tools.score.timer.seconds} с, штраф ${g.tools.score.timer.penalty}`);
+      else lines.push('Таймер: вимкнено');
+    }
+    if (g.tools.dice.enabled && g.tools.score.enabled) lines.push(`Показ: ${g.layout === 'switch' ? 'перемикач' : 'одночасно'}`);
+    gameEditorSummary.textContent = lines.join('\n');
+  }
+
   function openGameEditor(game) {
     editingGameId = game && game.id ? game.id : null;
     if (gameEditorTitle) gameEditorTitle.textContent = editingGameId ? 'Редагувати гру' : 'Створити гру';
@@ -749,12 +824,14 @@
     const modeRadio = document.querySelector(`input[name="editorDiceMode"][value="${g.tools.dice.mode}"]`);
     if (modeRadio) modeRadio.checked = true;
     if (editorScoreCounters) editorScoreCounters.value = String(g.tools.score.counters);
+    if (editorCounterNames) editorCounterNames.value = (g.tools.score.counterNames || []).join(', ');
     if (editorTimerEnabled) editorTimerEnabled.checked = !!g.tools.score.timer.enabled;
     if (editorTimerSeconds) editorTimerSeconds.value = String(g.tools.score.timer.seconds);
     if (editorTimerPenalty) editorTimerPenalty.value = String(g.tools.score.timer.penalty);
     const layoutRadio = document.querySelector(`input[name="editorLayout"][value="${g.layout}"]`);
     if (layoutRadio) layoutRadio.checked = true;
     syncEditorUi();
+    setEditorStep(1);
     openOverlay(gameEditorScreen);
   }
 
@@ -800,6 +877,7 @@
         score: {
           enabled: scoreEnabled,
           counters: clampInt(editorScoreCounters && editorScoreCounters.value, 1, 12, 1),
+          counterNames: (editorCounterNames ? editorCounterNames.value : '').split(',').map(s => s.trim()).filter(Boolean).slice(0, 12),
           timer: {
             enabled: !!(editorTimerEnabled && editorTimerEnabled.checked),
             seconds: clampInt(editorTimerSeconds && editorTimerSeconds.value, 5, 9999, 30),
@@ -886,18 +964,20 @@
 
     // apply score/timer preset
     if (scoreOn) {
-      const counterCount = clampInt(g.tools.score.counters, 1, 12, 1);
-      const playerCount = Math.max(1, state.players.length);
-      // ensure players exist (keep existing names/values? reset values for a fresh game start)
+      const names = Array.isArray(g.tools.score.counterNames) ? g.tools.score.counterNames.filter(Boolean).slice(0, 12) : [];
+      const counterCount = clampInt(g.tools.score.counters, 1, 12, names.length || 1);
       state.players.forEach((p, i) => {
         ensurePlayerShape(p, i);
         while (p.counters.length < counterCount) {
           const nextIndex = p.counters.length;
-          const nextLabel = nextIndex < 26 ? String.fromCharCode(65 + nextIndex) : `C${nextIndex + 1}`;
+          const nextLabel = names[nextIndex] || (nextIndex < 26 ? String.fromCharCode(65 + nextIndex) : `C${nextIndex + 1}`);
           p.counters.push({ id: makeId('c'), label: nextLabel, value: 0 });
         }
         if (p.counters.length > counterCount) p.counters.length = counterCount;
-        p.counters.forEach((c) => { c.value = 0; });
+        p.counters.forEach((c, idx) => {
+          c.value = 0;
+          if (names[idx]) c.label = names[idx];
+        });
         p.score = 0;
       });
       state.timerDuration = clampInt(g.tools.score.timer.seconds, 5, 9999, 30);
@@ -1015,7 +1095,67 @@
     }
   }
 
+  async function startQrScan() {
+    if (!qrVideo) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (importGameError) { importGameError.hidden = false; importGameError.textContent = 'Камера недоступна в цьому браузері. Встав код вручну.'; }
+      return;
+    }
+    if (!('BarcodeDetector' in window)) {
+      if (importGameError) { importGameError.hidden = false; importGameError.textContent = 'Сканування QR не підтримується цим браузером. Встав код вручну.'; }
+      return;
+    }
+    try {
+      if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
+      qrScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      qrVideo.srcObject = qrScanStream;
+      qrVideo.hidden = false;
+      if (scanQrBtn) scanQrBtn.hidden = true;
+      if (stopScanBtn) stopScanBtn.hidden = false;
+      await qrVideo.play().catch(() => {});
+
+      const detector = new BarcodeDetector({ formats: ['qr_code'] });
+      const tick = async () => {
+        if (!qrScanStream || !qrVideo || qrVideo.readyState < 2) return;
+        try {
+          const codes = await detector.detect(qrVideo);
+          if (codes && codes.length) {
+            const value = (codes[0].rawValue || '').trim();
+            if (value) {
+              if (importCodeInput) importCodeInput.value = value;
+              stopQrScan();
+              confirmImportGame();
+              return;
+            }
+          }
+        } catch (err) {
+          // ignore frame errors
+        }
+      };
+      qrScanTimer = setInterval(tick, 350);
+    } catch (err) {
+      stopQrScan();
+      if (importGameError) { importGameError.hidden = false; importGameError.textContent = 'Не вдалося відкрити камеру. Дозволь доступ до камери або встав код вручну.'; }
+    }
+  }
+
+  function stopQrScan() {
+    if (qrScanTimer) { clearInterval(qrScanTimer); qrScanTimer = null; }
+    if (qrVideo) {
+      qrVideo.pause();
+      qrVideo.srcObject = null;
+      qrVideo.hidden = true;
+    }
+    if (qrScanStream) {
+      qrScanStream.getTracks().forEach((t) => t.stop());
+      qrScanStream = null;
+    }
+    if (scanQrBtn) scanQrBtn.hidden = false;
+    if (stopScanBtn) stopScanBtn.hidden = true;
+  }
+
   function openImportGame() {
+    stopQrScan();
     if (importCodeInput) importCodeInput.value = '';
     if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
     openOverlay(importGameScreen);

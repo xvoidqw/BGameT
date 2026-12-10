@@ -1378,3 +1378,22 @@ ul {
 }
 .share-code { min-height: 96px; resize: vertical; font-size: 0.82rem; line-height: 1.35; }
 .share-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top: 10px; }
+
+/* Wizard */
+.wizard-steps { display:flex; gap:8px; flex-wrap:wrap; margin: 8px 0 4px; }
+.wizard-step {
+  padding: 7px 10px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface-2); color: var(--muted); font-size: 0.82rem; font-weight: 700;
+}
+.wizard-step.active { background: var(--accent-soft); color: var(--accent-strong); border-color: rgba(31,122,85,0.18); }
+.wizard-step.done { color: var(--accent); }
+.wizard-pane[hidden] { display: none !important; }
+.wizard-pane { min-height: 0; }
+.wizard-nav { display:flex; gap:10px; justify-content:space-between; margin-top: 12px; }
+.wizard-nav .mini-btn { min-height: 44px; padding: 10px 16px; }
+.wizard-summary {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px;
+  padding: 12px; font-size: 0.92rem; line-height: 1.45; white-space: pre-wrap;
+}
+.game-editor-body { overflow-x: hidden; }
+.qr-video { width: 100%; max-height: 260px; border-radius: 14px; border: 1px solid var(--line); background: #000; margin: 10px 0; object-fit: cover; }
