@@ -368,8 +368,6 @@
         </div>
 
         <p class="sb-status" id="sbProfileStatus" hidden></p>
-        <p class="sb-status" id="sbLockStatus" hidden></p>
-        <button type="button" class="mini-btn" id="sbLockSignOutBtn" hidden>Не виходить? Вийти з акаунта</button>
 
         <p class="sb-section-title">Статистика ігор</p>
         <div class="sb-stats">
@@ -552,6 +550,49 @@
     </div>
   </div>
 
+  <div class="overlay" id="sbConfirmScreen" role="dialog" aria-modal="true" aria-labelledby="sbConfirmTitle" hidden>
+    <div class="overlay-panel">
+      <div class="overlay-head">
+        <h2 id="sbConfirmTitle">Підтвердіть особу</h2>
+        <button type="button" class="close-btn" id="closeConfirmBtn" aria-label="Закрити">✕</button>
+      </div>
+      <div class="overlay-body">
+        <p class="hint">Щоб відкрити налаштування акаунта, підтвердьте, що це ви. Оберіть будь-який спосіб входу.</p>
+
+        <div class="setup-block" id="sbConfirmBioBlock" hidden>
+          <p class="label">Біометрія пристрою</p>
+          <button type="button" class="mini-btn sb-primary" id="sbConfirmBioBtn">Увімкнути біометрію</button>
+          <p class="sb-status" id="sbConfirmBioStatus" hidden></p>
+        </div>
+
+        <div class="setup-block">
+          <p class="label" for="sbConfirmPassword">Пароль акаунта</p>
+          <div class="sb-row">
+            <input class="formula-input" id="sbConfirmPassword" type="password" autocomplete="current-password" maxlength="72" placeholder="Ваш пароль">
+            <button type="button" class="mini-btn sb-primary" id="sbConfirmPasswordBtn">Підтвердити</button>
+          </div>
+          <p class="sb-status" id="sbConfirmPasswordStatus" hidden></p>
+          <p class="hint">Якщо ви входите лише за листом і не задавали пароль — використайте код з email або біометрію.</p>
+        </div>
+
+        <div class="setup-block">
+          <p class="label" for="sbConfirmCode">Код з email</p>
+          <div class="sb-row">
+            <input class="formula-input sb-otp-input" id="sbConfirmCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 цифр">
+            <button type="button" class="mini-btn" id="sbConfirmVerifyBtn">Підтвердити</button>
+          </div>
+          <div class="share-actions">
+            <button type="button" class="mini-btn sb-primary" id="sbConfirmSendCodeBtn">Надіслати код на email</button>
+          </div>
+          <p class="sb-status" id="sbConfirmCodeStatus" hidden></p>
+          <p class="hint">У листі може бути 6-значний код або посилання — підійде будь-що.</p>
+        </div>
+
+        <button type="button" class="mini-btn sb-submit" id="sbConfirmSignOutBtn">Не виходить? Вийти з акаунта</button>
+      </div>
+    </div>
+  </div>
+
   <div class="overlay" id="accountSettingsScreen" role="dialog" aria-modal="true" aria-labelledby="accountSettingsTitle" hidden>
     <div class="overlay-panel">
       <div class="overlay-head">
@@ -585,15 +626,15 @@
             <button type="button" class="mini-btn sb-primary" id="sbSavePasswordBtn">Задати</button>
           </div>
           <p class="sb-status" id="sbPasswordStatus" hidden></p>
-          <p class="hint">Не обов’язково: можна входити й за листом. Пароль зручний, коли пошта поводиться нестабільно.</p>
+          <p class="hint">Не обов’язково: можна входити й за листом. Пароль також підходить для підтвердження особи перед налаштуваннями.</p>
         </div>
 
         <div class="setup-block">
-          <p class="label">Захист налаштувань</p>
-          <p class="hint" id="sbLockHint">Щоразу перед відкриттям налаштувань браузер попросить підтвердити особу: Face ID, відпечаток або код пристрою.</p>
+          <p class="label">Підтвердження особи</p>
+          <p class="hint" id="sbLockHint">Перед відкриттям налаштувань додаток попросить підтвердити особу. Підійде будь-який спосіб входу: пароль, код з email або біометрія пристрою.</p>
           <div class="share-actions">
-            <button type="button" class="mini-btn sb-primary" id="sbEnableLockBtn">Увімкнути захист</button>
-            <button type="button" class="mini-btn" id="sbDisableLockBtn" hidden>Вимкнути захист</button>
+            <button type="button" class="mini-btn sb-primary" id="sbEnableLockBtn">Увімкнути біометрію</button>
+            <button type="button" class="mini-btn" id="sbDisableLockBtn" hidden>Вимкнути біометрію</button>
           </div>
           <p class="sb-status" id="sbLockSettingsStatus" hidden></p>
         </div>
@@ -760,7 +801,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
   <script src="./qrcode.js"></script>
   <script src="./config.js"></script>
-  <script src="./sb.js?v=6"></script>
-  <script src="./app.js?v=6"></script>
+  <script src="./sb.js?v=7"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>

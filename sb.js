@@ -27,9 +27,11 @@
   const FRIEND_INVITE_KEY = 'bgamet.friendInvite.v1';
 
   const SETTINGS_LOCK_KEY = 'bgamet.settingsLock.v1';
-  const SETTINGS_LOCK_DECLINED_KEY = 'bgamet.settingsLockDeclined.v1';
+  const SETTINGS_UNLOCK_KEY = 'bgamet.settingsUnlock.v1';
   let settingsLockBusy = false;
+  let confirmBusy = false;
   let platformAuthAvailable = null; // null = ще не перевіряли
+  let pendingSettingsUnlock = false; // підтвердили email за посиланням → відкрити налаштування
 
   let friends = [];            // профілі друзів
   let requestsIn = [];         // вхідні запити в друзі
@@ -49,8 +51,12 @@
       'sbNewPassword', 'sbSavePasswordBtn', 'sbPasswordStatus',
       'sbProfileStatus', 'sbSignOutBtn', 'sbStatTotal', 'sbStatDice', 'sbStatScore',
       'sbStatRolls', 'sbRecentList',
-      'sbLockStatus', 'sbLockSignOutBtn', 'sbLockHint', 'sbEnableLockBtn',
+      'sbLockHint', 'sbEnableLockBtn',
       'sbDisableLockBtn', 'sbLockSettingsStatus',
+      'sbConfirmScreen', 'closeConfirmBtn', 'sbConfirmBioBlock', 'sbConfirmBioBtn',
+      'sbConfirmBioStatus', 'sbConfirmPassword', 'sbConfirmPasswordBtn',
+      'sbConfirmPasswordStatus', 'sbConfirmCode', 'sbConfirmVerifyBtn',
+      'sbConfirmSendCodeBtn', 'sbConfirmCodeStatus', 'sbConfirmSignOutBtn',
       'sbSettingsBtn', 'accountSettingsScreen', 'closeAccountSettingsBtn',
       'sbSaveEmailBtn', 'sbEmailEdit', 'sbEmailStatus', 'sbSettingsStatus',
       'sbShareProfileBtn', 'sbShowQrBtn', 'sbShareStatus',
@@ -98,6 +104,12 @@
         return refreshAll();
       })
       .then(applyFriendInvite)
+      .then(() => {
+        if (pendingSettingsUnlock && session) {
+          pendingSettingsUnlock = false;
+          openAccountSettings();
+        }
+      })
       .catch(() => {});
   }
 
@@ -182,6 +194,7 @@
         if (error) throw error;
       }
       pendingWelcome = true;
+      if (consumeSettingsUnlockFlag()) pendingSettingsUnlock = true;
       cleanAuthUrl();
     } catch (err) {
       redirectError = mapRedirectError(errMessage(err));
@@ -539,7 +552,7 @@
   }
 
   function bindAccountUi() {
-    if (el.sbSettingsBtn) el.sbSettingsBtn.addEventListener('click', requestSettingsAccess);
+    if (el.sbSettingsBtn) el.sbSettingsBtn.addEventListener('click', openConfirmSheet);
     if (el.closeAccountSettingsBtn) el.closeAccountSettingsBtn.addEventListener('click', () => closeSheet(el.accountSettingsScreen));
     if (el.sbSaveEmailBtn) el.sbSaveEmailBtn.addEventListener('click', saveEmail);
     if (el.sbShareProfileBtn) el.sbShareProfileBtn.addEventListener('click', () => shareProfile(el.sbShareStatus));
@@ -549,7 +562,19 @@
     if (el.sbShareInviteBtn) el.sbShareInviteBtn.addEventListener('click', () => shareProfile(el.sbInviteStatus));
     if (el.sbEnableLockBtn) el.sbEnableLockBtn.addEventListener('click', enableSettingsLock);
     if (el.sbDisableLockBtn) el.sbDisableLockBtn.addEventListener('click', disableSettingsLock);
-    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.addEventListener('click', signOutFromLockFailure);
+
+    if (el.closeConfirmBtn) el.closeConfirmBtn.addEventListener('click', () => closeSheet(el.sbConfirmScreen));
+    if (el.sbConfirmBioBtn) el.sbConfirmBioBtn.addEventListener('click', confirmWithBiometrics);
+    if (el.sbConfirmPasswordBtn) el.sbConfirmPasswordBtn.addEventListener('click', confirmWithPassword);
+    if (el.sbConfirmPassword) el.sbConfirmPassword.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); confirmWithPassword(); }
+    });
+    if (el.sbConfirmSendCodeBtn) el.sbConfirmSendCodeBtn.addEventListener('click', sendConfirmCode);
+    if (el.sbConfirmVerifyBtn) el.sbConfirmVerifyBtn.addEventListener('click', verifyConfirmCode);
+    if (el.sbConfirmCode) el.sbConfirmCode.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); verifyConfirmCode(); }
+    });
+    if (el.sbConfirmSignOutBtn) el.sbConfirmSignOutBtn.addEventListener('click', signOutFromConfirm);
   }
 
   function openSheet(node) {
@@ -626,25 +651,29 @@
     }
   }
 
-  function readLockDeclined() {
+  function storeSettingsUnlockFlag() {
     try {
-      return localStorage.getItem(SETTINGS_LOCK_DECLINED_KEY) || '';
-    } catch (err) {
-      return '';
-    }
-  }
-
-  function markLockDeclined(userId) {
-    try {
-      localStorage.setItem(SETTINGS_LOCK_DECLINED_KEY, userId || '');
+      localStorage.setItem(SETTINGS_UNLOCK_KEY, JSON.stringify({ at: Date.now() }));
     } catch (err) {
       // не критично
     }
   }
 
-  function clearLockDeclined() {
+  function consumeSettingsUnlockFlag() {
     try {
-      localStorage.removeItem(SETTINGS_LOCK_DECLINED_KEY);
+      const raw = localStorage.getItem(SETTINGS_UNLOCK_KEY);
+      if (!raw) return false;
+      localStorage.removeItem(SETTINGS_UNLOCK_KEY);
+      const obj = JSON.parse(raw);
+      return !!obj && Date.now() - Number(obj.at) < 15 * 60 * 1000;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function clearSettingsUnlockFlag() {
+    try {
+      localStorage.removeItem(SETTINGS_UNLOCK_KEY);
     } catch (err) {
       // не критично
     }
@@ -740,58 +769,141 @@
     return errMessage(err);
   }
 
-  async function requestSettingsAccess() {
-    if (!session || settingsLockBusy) return;
-    setStatus(el.sbLockStatus, '', false);
-    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
+  // ---------- підтвердження особи перед налаштуваннями ----------
 
+  function openConfirmSheet() {
+    if (!session) return;
+    setStatus(el.sbConfirmBioStatus, '', false);
+    setStatus(el.sbConfirmPasswordStatus, '', false);
+    setStatus(el.sbConfirmCodeStatus, '', false);
+    if (el.sbConfirmPassword) el.sbConfirmPassword.value = '';
+    if (el.sbConfirmCode) el.sbConfirmCode.value = '';
+    refreshConfirmUi();
+    openSheet(el.sbConfirmScreen);
+  }
+
+  function refreshConfirmUi() {
+    const supported = platformAuthAvailable !== false;
+    const lock = readSettingsLock();
+    const mine = !!(lock && session && lock.userId === session.user.id);
+
+    if (el.sbConfirmBioBlock) el.sbConfirmBioBlock.hidden = !supported;
+    if (el.sbConfirmBioBtn) {
+      el.sbConfirmBioBtn.textContent = mine ? 'Підтвердити біометрією' : 'Увімкнути біометрію та підтвердити';
+      el.sbConfirmBioBtn.disabled = settingsLockBusy;
+    }
+    if (el.sbConfirmPasswordBtn) el.sbConfirmPasswordBtn.disabled = confirmBusy;
+    if (el.sbConfirmSendCodeBtn) el.sbConfirmSendCodeBtn.disabled = confirmBusy;
+    if (el.sbConfirmVerifyBtn) el.sbConfirmVerifyBtn.disabled = confirmBusy;
+    if (el.sbConfirmSignOutBtn) el.sbConfirmSignOutBtn.disabled = confirmBusy || settingsLockBusy;
+  }
+
+  function unlockSettings() {
+    clearSettingsUnlockFlag();
+    pendingSettingsUnlock = false;
+    closeSheet(el.sbConfirmScreen);
+    openAccountSettings();
+    setStatus(el.sbProfileStatus, 'Особу підтверджено ✓', false);
+  }
+
+  function signOutFromConfirm() {
+    clearSettingsUnlockFlag();
+    closeSheet(el.sbConfirmScreen);
+    closeSheet(el.accountSettingsScreen);
+    client.auth.signOut().catch(() => {});
+  }
+
+  async function confirmWithBiometrics() {
+    if (!session || settingsLockBusy) return;
     const lock = readSettingsLock();
     const mine = !!(lock && lock.userId === session.user.id);
-    const canPrompt = platformAuthAvailable !== false &&
-      !!window.PublicKeyCredential && !!navigator.credentials &&
-      typeof navigator.credentials.create === 'function' &&
-      typeof navigator.credentials.get === 'function';
-
-    if (!mine && (!canPrompt || readLockDeclined() === session.user.id)) {
-      openAccountSettings();
-      return;
-    }
-
     settingsLockBusy = true;
-    if (el.sbSettingsBtn) el.sbSettingsBtn.disabled = true;
+    refreshConfirmUi();
+    setStatus(el.sbConfirmBioStatus, 'Очікую підтвердження…', false);
     try {
-      if (mine) {
-        await verifySettingsLock(lock);
-        setStatus(el.sbLockStatus, '', false);
-        openAccountSettings();
-      } else {
-        await registerSettingsLock();
-        clearLockDeclined();
-        setStatus(el.sbProfileStatus, 'Захист налаштувань увімкнено ✓', false);
-        openAccountSettings();
-        setStatus(el.sbLockSettingsStatus, 'Захист увімкнено ✓ Наступного разу ⚙ попросить підтвердити особу.', false);
-      }
+      if (mine) await verifySettingsLock(lock);
+      else await registerSettingsLock();
+      setStatus(el.sbConfirmBioStatus, '', false);
+      unlockSettings();
     } catch (err) {
-      const name = err && err.name;
-      if (!mine) {
-        // перше вмикання не вдалося — не блокуємо доступ до власних налаштувань
-        markLockDeclined(session.user.id);
-        openAccountSettings();
-        setStatus(el.sbLockSettingsStatus,
-          'Захист не увімкнено: ' + lockErrorMessage(err), true);
-      } else if (name === 'NotAllowedError' || name === 'AbortError') {
-        setStatus(el.sbLockStatus,
-          'Налаштування захищені. Підтвердьте особу, щоб відкрити їх.', true);
-        if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = false;
-      } else {
-        setStatus(el.sbLockStatus,
-          'Не вдалося підтвердити особу: ' + lockErrorMessage(err), true);
-        if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = false;
-      }
+      setStatus(el.sbConfirmBioStatus, lockErrorMessage(err), true);
     } finally {
       settingsLockBusy = false;
-      if (el.sbSettingsBtn) el.sbSettingsBtn.disabled = false;
+      refreshConfirmUi();
       updateLockUi();
+    }
+  }
+
+  async function confirmWithPassword() {
+    if (!session || confirmBusy) return;
+    const password = el.sbConfirmPassword.value;
+    if (!password) return setStatus(el.sbConfirmPasswordStatus, 'Введіть пароль', true);
+    const email = (session.user.email || '').trim();
+    if (!email) return setStatus(el.sbConfirmPasswordStatus, 'У профілі немає email', true);
+
+    confirmBusy = true;
+    refreshConfirmUi();
+    setStatus(el.sbConfirmPasswordStatus, 'Перевіряю…', false);
+    try {
+      const { error } = await client.auth.signInWithPassword({ email, password });
+      if (error) throw new Error(mapAuthError(error.message));
+      setStatus(el.sbConfirmPasswordStatus, '', false);
+      unlockSettings();
+    } catch (err) {
+      setStatus(el.sbConfirmPasswordStatus, errMessage(err), true);
+    } finally {
+      confirmBusy = false;
+      refreshConfirmUi();
+    }
+  }
+
+  async function sendConfirmCode() {
+    if (!session || confirmBusy) return;
+    const email = (session.user.email || '').trim();
+    if (!email) return setStatus(el.sbConfirmCodeStatus, 'У профілі немає email', true);
+
+    confirmBusy = true;
+    refreshConfirmUi();
+    setStatus(el.sbConfirmCodeStatus, 'Надсилаю код…', false);
+    try {
+      const { error } = await client.auth.signInWithOtp({
+        email,
+        options: { shouldCreateUser: false }
+      });
+      if (error) throw new Error(mapAuthError(error.message));
+      storeSettingsUnlockFlag();
+      setStatus(el.sbConfirmCodeStatus,
+        `Лист надіслано на ${email}. Введіть 6 цифр або відкрийте посилання з листа.`, false);
+    } catch (err) {
+      setStatus(el.sbConfirmCodeStatus, errMessage(err), true);
+    } finally {
+      confirmBusy = false;
+      refreshConfirmUi();
+    }
+  }
+
+  async function verifyConfirmCode() {
+    if (!session || confirmBusy) return;
+    const email = (session.user.email || '').trim();
+    if (!email) return setStatus(el.sbConfirmCodeStatus, 'У профілі немає email', true);
+    const token = el.sbConfirmCode.value.replace(/\D/g, '').slice(0, 6);
+    if (token.length !== 6) {
+      return setStatus(el.sbConfirmCodeStatus, 'Введіть 6-значний код з листа', true);
+    }
+
+    confirmBusy = true;
+    refreshConfirmUi();
+    setStatus(el.sbConfirmCodeStatus, 'Перевіряю код…', false);
+    try {
+      const { error } = await client.auth.verifyOtp({ email, token, type: 'email' });
+      if (error) throw new Error(mapAuthError(error.message));
+      setStatus(el.sbConfirmCodeStatus, '', false);
+      unlockSettings();
+    } catch (err) {
+      setStatus(el.sbConfirmCodeStatus, errMessage(err), true);
+    } finally {
+      confirmBusy = false;
+      refreshConfirmUi();
     }
   }
 
@@ -801,13 +913,11 @@
       return setStatus(el.sbLockSettingsStatus, 'Цей пристрій не підтримує біометричне підтвердження.', true);
     }
     settingsLockBusy = true;
-    if (el.sbEnableLockBtn) el.sbEnableLockBtn.disabled = true;
-    if (el.sbDisableLockBtn) el.sbDisableLockBtn.disabled = true;
-    setStatus(el.sbLockSettingsStatus, 'Створюю захист…', false);
+    updateLockUi();
+    setStatus(el.sbLockSettingsStatus, 'Створюю біометричний захист…', false);
     try {
       await registerSettingsLock();
-      clearLockDeclined();
-      setStatus(el.sbLockSettingsStatus, 'Захист увімкнено ✓', false);
+      setStatus(el.sbLockSettingsStatus, 'Біометрію увімкнено ✓', false);
     } catch (err) {
       setStatus(el.sbLockSettingsStatus, 'Не вдалося: ' + lockErrorMessage(err), true);
     } finally {
@@ -818,20 +928,8 @@
 
   function disableSettingsLock() {
     clearSettingsLock();
-    if (session && session.user) markLockDeclined(session.user.id);
-    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
-    setStatus(el.sbLockStatus, '', false);
-    setStatus(el.sbLockSettingsStatus, 'Захист вимкнено. Налаштування знову відкриваються без підтвердження.', false);
+    setStatus(el.sbLockSettingsStatus, 'Біометрію вимкнено. Можна підтверджувати паролем або кодом з email.', false);
     updateLockUi();
-  }
-
-  function signOutFromLockFailure() {
-    clearSettingsLock();
-    clearLockDeclined();
-    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
-    setStatus(el.sbLockStatus, '', false);
-    closeSheet(el.accountSettingsScreen);
-    client.auth.signOut().catch(() => {});
   }
 
   function updateLockUi() {
@@ -841,8 +939,8 @@
     const mine = !!(lock && session && lock.userId === session.user.id);
 
     el.sbLockHint.textContent = supported
-      ? 'Щоразу перед відкриттям налаштувань браузер попросить підтвердити особу: Face ID, відпечаток або код пристрою. Це захищає налаштування на цьому пристрої.'
-      : 'Цей пристрій або браузер не підтримує біометричне підтвердження. Налаштування відкриваються без нього.';
+      ? 'Підтвердження працює для будь-якого способу входу: пароль, код з email або біометрія пристрою (можна ввімкнути нижче).'
+      : 'Підтвердження працює через пароль або код з email. Біометрія на цьому пристрої недоступна.';
 
     if (el.sbEnableLockBtn) {
       el.sbEnableLockBtn.hidden = mine || !supported;
@@ -851,6 +949,11 @@
     if (el.sbDisableLockBtn) {
       el.sbDisableLockBtn.hidden = !mine;
       el.sbDisableLockBtn.disabled = settingsLockBusy;
+    }
+    if (el.sbConfirmBioBlock) el.sbConfirmBioBlock.hidden = !supported;
+    if (el.sbConfirmBioBtn) {
+      el.sbConfirmBioBtn.textContent = mine ? 'Підтвердити біометрією' : 'Увімкнути біометрію та підтвердити';
+      el.sbConfirmBioBtn.disabled = settingsLockBusy;
     }
   }
 
@@ -1419,6 +1522,7 @@
     if (m.indexOf('Token has expired') !== -1 || m.indexOf('otp_expired') !== -1 || m.indexOf('OTP expired') !== -1) return 'Код невірний або прострочений — надішліть новий';
     if (m.indexOf('Email not confirmed') !== -1) return 'Підтвердіть email (або вимкніть «Confirm email» у Supabase)';
     if (m.indexOf('rate limit') !== -1 || m.indexOf('Rate limit') !== -1) return 'Забагато листів — зачекайте хвилину';
+    if (m.indexOf('security purposes') !== -1) return 'Зачекайте кілька секунд перед повторною спробою';
     if (m.indexOf('Failed to fetch') !== -1 || m.indexOf('NetworkError') !== -1) return 'Немає інтернет-з’єднання';
     return m;
   }

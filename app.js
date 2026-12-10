@@ -177,6 +177,7 @@
   const confirmImportBtn = document.getElementById('confirmImportBtn');
 
   const accountSettingsScreen = document.getElementById('accountSettingsScreen');
+  const sbConfirmScreen = document.getElementById('sbConfirmScreen');
   const sbFriendQrScreen = document.getElementById('sbFriendQrScreen');
 
   const timerPlayerName = document.getElementById('timerPlayerName');
@@ -341,7 +342,7 @@
     opSet.addEventListener('click', () => setOpsMode('set'));
     applyOpBtn.addEventListener('click', applyPlayerOp);
 
-    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen, gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbFriendQrScreen].forEach((overlay) => {
+    [settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen, gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbConfirmScreen, sbFriendQrScreen].forEach((overlay) => {
       if (!overlay) return;
       overlay.addEventListener('click', (e) => {
         if (e.target === overlay) closeOverlay(overlay);
@@ -359,6 +360,7 @@
         closeOverlay(shareGameScreen);
         closeOverlay(importGameScreen);
         closeOverlay(accountSettingsScreen);
+        closeOverlay(sbConfirmScreen);
         closeOverlay(sbFriendQrScreen);
         if (newGameScreen) newGameScreen.hidden = true;
       }
@@ -375,7 +377,7 @@
     overlay.hidden = true;
     const anyOpen = [
       settingsScreen, historyScreen, formulaScreen, timerSettingsScreen, playerOpsScreen,
-      gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbFriendQrScreen
+      gameEditorScreen, shareGameScreen, importGameScreen, accountSettingsScreen, sbConfirmScreen, sbFriendQrScreen
     ].some((el) => el && !el.hidden);
     if (!anyOpen) {
       document.body.style.overflow = '';
