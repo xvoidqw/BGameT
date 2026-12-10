@@ -217,6 +217,19 @@
 
   init();
 
+  function handleImportFromUrl() {
+    try {
+      const hash = window.location.hash || '';
+      const m = hash.match(/[#&?]import=([^&]+)/);
+      if (!m) return;
+      const code = decodeURIComponent(m[1]);
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      openImportGame();
+      if (importCodeInput) importCodeInput.value = code;
+      confirmImportGame();
+    } catch (err) {}
+  }
+
   function init() {
     bindControls();
     renderSettings();
@@ -232,6 +245,7 @@
     if (window.BGameTsb && typeof window.BGameTsb.init === 'function') {
       window.BGameTsb.init();
     }
+    handleImportFromUrl();
   }
 
   function bindControls() {
@@ -1073,13 +1087,19 @@
     drawQr(shareQrCanvas, text);
   }
 
+  function buildGameShareUrl(code) {
+    const base = window.location.origin + window.location.pathname;
+    return base + '#import=' + encodeURIComponent(code);
+  }
+
   function openShareGame(game) {
     const g = normalizeGame(game, game.source || 'local');
     const code = encodeGameCode(g);
+    const url = buildGameShareUrl(code);
     if (shareGameName) shareGameName.textContent = g.title;
-    if (shareCodeText) shareCodeText.value = code;
+    if (shareCodeText) shareCodeText.value = url;
     if (shareStatus) { shareStatus.hidden = true; shareStatus.textContent = ''; shareStatus.className = 'sb-status'; }
-    drawShareQr(code);
+    drawShareQr(url);
     openOverlay(shareGameScreen);
   }
 
@@ -1105,6 +1125,15 @@
       if (importGameError) { importGameError.hidden = false; importGameError.textContent = 'Сканування QR не підтримується цим браузером. Встав код вручну.'; }
       return;
     }
+    let detector = null;
+    try {
+      detector = new BarcodeDetector({ formats: ['qr_code'] });
+    } catch (err) {
+      try { detector = new BarcodeDetector(); } catch (e2) {
+        if (importGameError) { importGameError.hidden = false; importGameError.textContent = 'Сканер QR недоступний. Встав код вручну.'; }
+        return;
+      }
+    }
     try {
       if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
       qrScanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
@@ -1114,7 +1143,6 @@
       if (stopScanBtn) stopScanBtn.hidden = false;
       await qrVideo.play().catch(() => {});
 
-      const detector = new BarcodeDetector({ formats: ['qr_code'] });
       const tick = async () => {
         if (!qrScanStream || !qrVideo || qrVideo.readyState < 2) return;
         try {
@@ -1161,9 +1189,29 @@
     openOverlay(importGameScreen);
   }
 
+  function extractImportCode(raw) {
+    const text = String(raw || '').trim();
+    if (!text) return '';
+    // URL with #import=...
+    const hashIdx = text.indexOf('#import=');
+    if (hashIdx !== -1) return decodeURIComponent(text.slice(hashIdx + 8).trim());
+    // URL with ?import=...
+    const qIdx = text.indexOf('import=');
+    if (qIdx !== -1 && (text.indexOf('?') !== -1 || text.startsWith('http'))) {
+      try {
+        const u = new URL(text);
+        const v = u.searchParams.get('import') || '';
+        if (v) return v;
+      } catch (err) {
+        return decodeURIComponent(text.slice(qIdx + 7).trim());
+      }
+    }
+    return text;
+  }
+
   function confirmImportGame() {
     if (importGameError) { importGameError.hidden = true; importGameError.textContent = ''; }
-    const raw = importCodeInput ? importCodeInput.value : '';
+    const raw = extractImportCode(importCodeInput ? importCodeInput.value : '');
     const res = decodeGameCode(raw);
     if (res.error) {
       if (importGameError) { importGameError.hidden = false; importGameError.textContent = res.error; }
