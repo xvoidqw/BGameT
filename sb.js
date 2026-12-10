@@ -26,6 +26,11 @@
   let friendHintShown = false;
   const FRIEND_INVITE_KEY = 'bgamet.friendInvite.v1';
 
+  const SETTINGS_LOCK_KEY = 'bgamet.settingsLock.v1';
+  const SETTINGS_LOCK_DECLINED_KEY = 'bgamet.settingsLockDeclined.v1';
+  let settingsLockBusy = false;
+  let platformAuthAvailable = null; // null = ще не перевіряли
+
   let friends = [];            // профілі друзів
   let requestsIn = [];         // вхідні запити в друзі
   let invitesIn = [];          // вхідні запрошення поіграти
@@ -44,6 +49,8 @@
       'sbNewPassword', 'sbSavePasswordBtn', 'sbPasswordStatus',
       'sbProfileStatus', 'sbSignOutBtn', 'sbStatTotal', 'sbStatDice', 'sbStatScore',
       'sbStatRolls', 'sbRecentList',
+      'sbLockStatus', 'sbLockSignOutBtn', 'sbLockHint', 'sbEnableLockBtn',
+      'sbDisableLockBtn', 'sbLockSettingsStatus',
       'sbSettingsBtn', 'accountSettingsScreen', 'closeAccountSettingsBtn',
       'sbSaveEmailBtn', 'sbEmailEdit', 'sbEmailStatus', 'sbSettingsStatus',
       'sbShareProfileBtn', 'sbShowQrBtn', 'sbShareStatus',
@@ -65,6 +72,13 @@
     bindAuth();
     bindFriends();
     bindAccountUi();
+
+    detectPlatformAuth().then((ok) => {
+      platformAuthAvailable = ok;
+      updateLockUi();
+    }).catch(() => {
+      platformAuthAvailable = false;
+    });
 
     client.auth.onAuthStateChange((_event, next) => {
       session = next || null;
@@ -366,6 +380,7 @@
     renderRequests();
     renderInvites();
     renderFriends();
+    updateLockUi();
   }
 
   function renderProfile() {
@@ -524,7 +539,7 @@
   }
 
   function bindAccountUi() {
-    if (el.sbSettingsBtn) el.sbSettingsBtn.addEventListener('click', openAccountSettings);
+    if (el.sbSettingsBtn) el.sbSettingsBtn.addEventListener('click', requestSettingsAccess);
     if (el.closeAccountSettingsBtn) el.closeAccountSettingsBtn.addEventListener('click', () => closeSheet(el.accountSettingsScreen));
     if (el.sbSaveEmailBtn) el.sbSaveEmailBtn.addEventListener('click', saveEmail);
     if (el.sbShareProfileBtn) el.sbShareProfileBtn.addEventListener('click', () => shareProfile(el.sbShareStatus));
@@ -532,6 +547,9 @@
     if (el.closeFriendQrBtn) el.closeFriendQrBtn.addEventListener('click', () => closeSheet(el.sbFriendQrScreen));
     if (el.sbCopyInviteBtn) el.sbCopyInviteBtn.addEventListener('click', copyInviteLink);
     if (el.sbShareInviteBtn) el.sbShareInviteBtn.addEventListener('click', () => shareProfile(el.sbInviteStatus));
+    if (el.sbEnableLockBtn) el.sbEnableLockBtn.addEventListener('click', enableSettingsLock);
+    if (el.sbDisableLockBtn) el.sbDisableLockBtn.addEventListener('click', disableSettingsLock);
+    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.addEventListener('click', signOutFromLockFailure);
   }
 
   function openSheet(node) {
@@ -555,7 +573,285 @@
     setStatus(el.sbSettingsStatus, '', false);
     setStatus(el.sbEmailStatus, '', false);
     setStatus(el.sbPasswordStatus, '', false);
+    setStatus(el.sbLockSettingsStatus, '', false);
+    updateLockUi();
     openSheet(el.accountSettingsScreen);
+  }
+
+  // ---------- захист налаштувань (WebAuthn: Face ID / відпечаток / код пристрою) ----------
+
+  function detectPlatformAuth() {
+    try {
+      if (!window.PublicKeyCredential || !navigator.credentials ||
+          typeof navigator.credentials.create !== 'function' ||
+          typeof navigator.credentials.get !== 'function') {
+        return Promise.resolve(false);
+      }
+      if (typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== 'function') {
+        return Promise.resolve(false);
+      }
+      return window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()
+        .then((ok) => !!ok)
+        .catch(() => false);
+    } catch (err) {
+      return Promise.resolve(false);
+    }
+  }
+
+  function readSettingsLock() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_LOCK_KEY);
+      if (!raw) return null;
+      const obj = JSON.parse(raw);
+      if (!obj || typeof obj.userId !== 'string' || typeof obj.credId !== 'string') return null;
+      return obj;
+    } catch (err) {
+      return null;
+    }
+  }
+
+  function writeSettingsLock(obj) {
+    try {
+      localStorage.setItem(SETTINGS_LOCK_KEY, JSON.stringify(obj));
+    } catch (err) {
+      // сховище недоступне — захист просто не збережеться
+    }
+  }
+
+  function clearSettingsLock() {
+    try {
+      localStorage.removeItem(SETTINGS_LOCK_KEY);
+    } catch (err) {
+      // не критично
+    }
+  }
+
+  function readLockDeclined() {
+    try {
+      return localStorage.getItem(SETTINGS_LOCK_DECLINED_KEY) || '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function markLockDeclined(userId) {
+    try {
+      localStorage.setItem(SETTINGS_LOCK_DECLINED_KEY, userId || '');
+    } catch (err) {
+      // не критично
+    }
+  }
+
+  function clearLockDeclined() {
+    try {
+      localStorage.removeItem(SETTINGS_LOCK_DECLINED_KEY);
+    } catch (err) {
+      // не критично
+    }
+  }
+
+  function bufToB64url(buf) {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function b64urlToBuf(str) {
+    const b64 = String(str).replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 ? '='.repeat(4 - (b64.length % 4)) : '';
+    const bin = atob(b64 + pad);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+  }
+
+  function randomChallenge() {
+    return crypto.getRandomValues(new Uint8Array(32));
+  }
+
+  function currentLockUser() {
+    const user = session && session.user;
+    if (!user || !user.id) return null;
+    return {
+      id: user.id,
+      email: user.email || '',
+      name: (profile && profile.display_name) || user.email || 'Гравець'
+    };
+  }
+
+  async function registerSettingsLock() {
+    const user = currentLockUser();
+    if (!user) throw new Error('Спочатку увійдіть в акаунт.');
+    const cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: randomChallenge(),
+        rp: { name: 'BGameT', id: window.location.hostname },
+        user: {
+          id: new TextEncoder().encode(user.id),
+          name: user.email || user.id,
+          displayName: user.name
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 }
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          userVerification: 'required',
+          residentKey: 'preferred'
+        },
+        timeout: 60000,
+        attestation: 'none'
+      }
+    });
+    if (!cred || !cred.rawId) throw new Error('Не вдалося створити захист.');
+    const lock = {
+      userId: user.id,
+      credId: bufToB64url(cred.rawId),
+      createdAt: Date.now()
+    };
+    writeSettingsLock(lock);
+    return lock;
+  }
+
+  async function verifySettingsLock(lock) {
+    const result = await navigator.credentials.get({
+      publicKey: {
+        challenge: randomChallenge(),
+        rpId: window.location.hostname,
+        allowCredentials: [{ type: 'public-key', id: b64urlToBuf(lock.credId) }],
+        userVerification: 'required',
+        timeout: 60000
+      }
+    });
+    if (!result) throw new Error('Підтвердження не отримано.');
+    return true;
+  }
+
+  function lockErrorMessage(err) {
+    const name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'AbortError') {
+      return 'Підтвердження скасовано або час вичерпано.';
+    }
+    if (name === 'NotSupportedError' || name === 'SecurityError') {
+      return 'Цей браузер не може використати біометрію.';
+    }
+    return errMessage(err);
+  }
+
+  async function requestSettingsAccess() {
+    if (!session || settingsLockBusy) return;
+    setStatus(el.sbLockStatus, '', false);
+    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
+
+    const lock = readSettingsLock();
+    const mine = !!(lock && lock.userId === session.user.id);
+    const canPrompt = platformAuthAvailable !== false &&
+      !!window.PublicKeyCredential && !!navigator.credentials &&
+      typeof navigator.credentials.create === 'function' &&
+      typeof navigator.credentials.get === 'function';
+
+    if (!mine && (!canPrompt || readLockDeclined() === session.user.id)) {
+      openAccountSettings();
+      return;
+    }
+
+    settingsLockBusy = true;
+    if (el.sbSettingsBtn) el.sbSettingsBtn.disabled = true;
+    try {
+      if (mine) {
+        await verifySettingsLock(lock);
+        setStatus(el.sbLockStatus, '', false);
+        openAccountSettings();
+      } else {
+        await registerSettingsLock();
+        clearLockDeclined();
+        setStatus(el.sbProfileStatus, 'Захист налаштувань увімкнено ✓', false);
+        openAccountSettings();
+        setStatus(el.sbLockSettingsStatus, 'Захист увімкнено ✓ Наступного разу ⚙ попросить підтвердити особу.', false);
+      }
+    } catch (err) {
+      const name = err && err.name;
+      if (!mine) {
+        // перше вмикання не вдалося — не блокуємо доступ до власних налаштувань
+        markLockDeclined(session.user.id);
+        openAccountSettings();
+        setStatus(el.sbLockSettingsStatus,
+          'Захист не увімкнено: ' + lockErrorMessage(err), true);
+      } else if (name === 'NotAllowedError' || name === 'AbortError') {
+        setStatus(el.sbLockStatus,
+          'Налаштування захищені. Підтвердьте особу, щоб відкрити їх.', true);
+        if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = false;
+      } else {
+        setStatus(el.sbLockStatus,
+          'Не вдалося підтвердити особу: ' + lockErrorMessage(err), true);
+        if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = false;
+      }
+    } finally {
+      settingsLockBusy = false;
+      if (el.sbSettingsBtn) el.sbSettingsBtn.disabled = false;
+      updateLockUi();
+    }
+  }
+
+  async function enableSettingsLock() {
+    if (!session || settingsLockBusy) return;
+    if (platformAuthAvailable === false) {
+      return setStatus(el.sbLockSettingsStatus, 'Цей пристрій не підтримує біометричне підтвердження.', true);
+    }
+    settingsLockBusy = true;
+    if (el.sbEnableLockBtn) el.sbEnableLockBtn.disabled = true;
+    if (el.sbDisableLockBtn) el.sbDisableLockBtn.disabled = true;
+    setStatus(el.sbLockSettingsStatus, 'Створюю захист…', false);
+    try {
+      await registerSettingsLock();
+      clearLockDeclined();
+      setStatus(el.sbLockSettingsStatus, 'Захист увімкнено ✓', false);
+    } catch (err) {
+      setStatus(el.sbLockSettingsStatus, 'Не вдалося: ' + lockErrorMessage(err), true);
+    } finally {
+      settingsLockBusy = false;
+      updateLockUi();
+    }
+  }
+
+  function disableSettingsLock() {
+    clearSettingsLock();
+    if (session && session.user) markLockDeclined(session.user.id);
+    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
+    setStatus(el.sbLockStatus, '', false);
+    setStatus(el.sbLockSettingsStatus, 'Захист вимкнено. Налаштування знову відкриваються без підтвердження.', false);
+    updateLockUi();
+  }
+
+  function signOutFromLockFailure() {
+    clearSettingsLock();
+    clearLockDeclined();
+    if (el.sbLockSignOutBtn) el.sbLockSignOutBtn.hidden = true;
+    setStatus(el.sbLockStatus, '', false);
+    closeSheet(el.accountSettingsScreen);
+    client.auth.signOut().catch(() => {});
+  }
+
+  function updateLockUi() {
+    if (!el.sbLockHint) return;
+    const supported = platformAuthAvailable !== false;
+    const lock = readSettingsLock();
+    const mine = !!(lock && session && lock.userId === session.user.id);
+
+    el.sbLockHint.textContent = supported
+      ? 'Щоразу перед відкриттям налаштувань браузер попросить підтвердити особу: Face ID, відпечаток або код пристрою. Це захищає налаштування на цьому пристрої.'
+      : 'Цей пристрій або браузер не підтримує біометричне підтвердження. Налаштування відкриваються без нього.';
+
+    if (el.sbEnableLockBtn) {
+      el.sbEnableLockBtn.hidden = mine || !supported;
+      el.sbEnableLockBtn.disabled = settingsLockBusy;
+    }
+    if (el.sbDisableLockBtn) {
+      el.sbDisableLockBtn.hidden = !mine;
+      el.sbDisableLockBtn.disabled = settingsLockBusy;
+    }
   }
 
   function resetOtpUi() {

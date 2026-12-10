@@ -368,6 +368,8 @@
         </div>
 
         <p class="sb-status" id="sbProfileStatus" hidden></p>
+        <p class="sb-status" id="sbLockStatus" hidden></p>
+        <button type="button" class="mini-btn" id="sbLockSignOutBtn" hidden>Не виходить? Вийти з акаунта</button>
 
         <p class="sb-section-title">Статистика ігор</p>
         <div class="sb-stats">
@@ -586,6 +588,16 @@
           <p class="hint">Не обов’язково: можна входити й за листом. Пароль зручний, коли пошта поводиться нестабільно.</p>
         </div>
 
+        <div class="setup-block">
+          <p class="label">Захист налаштувань</p>
+          <p class="hint" id="sbLockHint">Щоразу перед відкриттям налаштувань браузер попросить підтвердити особу: Face ID, відпечаток або код пристрою.</p>
+          <div class="share-actions">
+            <button type="button" class="mini-btn sb-primary" id="sbEnableLockBtn">Увімкнути захист</button>
+            <button type="button" class="mini-btn" id="sbDisableLockBtn" hidden>Вимкнути захист</button>
+          </div>
+          <p class="sb-status" id="sbLockSettingsStatus" hidden></p>
+        </div>
+
         <button type="button" class="mini-btn sb-submit" id="sbSignOutBtn">Вийти з акаунта</button>
       </div>
     </div>
@@ -748,7 +760,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.39.3/dist/umd/supabase.min.js"></script>
   <script src="./qrcode.js"></script>
   <script src="./config.js"></script>
-  <script src="./sb.js?v=5"></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./sb.js?v=6"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>
